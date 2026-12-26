@@ -46,29 +46,42 @@ FONT_SUBTITLE = ("Segoe UI", 10)
 FONT_TRACK = ("Segoe UI", 17, "bold")
 FONT_ARTIST = ("Segoe UI", 12)
 FONT_META = ("Segoe UI", 9)
+FONT_CARD_ELO = ("Segoe UI", 9, "bold")
 FONT_STATUS = ("Segoe UI", 11, "bold")
 FONT_SMALL = ("Segoe UI", 10)
 FONT_VS = ("Segoe UI", 18, "bold")
 FONT_RANKING = ("Segoe UI", 10)
 FONT_RANKING_ELO = ("Segoe UI", 10, "bold")
-FONT_RANKING_ARROW = ("Segoe UI", 9, "bold")
+# F15: strzalka zmiany pozycji (zakomentowane po U16):
+# FONT_RANKING_ARROW = ("Segoe UI", 9, "bold")
+# U16: liczba miejsc zmiany pozycji (+N/-N/0).
+FONT_RANKING_CHANGE = ("Segoe UI", 9, "bold")
 
 TITLE_WRAP_PX = 320
 TITLE_MAX_LINES = 2
 TITLE_ELLIPSIS = "[...]"
 # Dwie linijki tytulu musza zmiescic sie w karcie razem z przyciskami playbacku.
-DEFAULT_WINDOW_HEIGHT = 980
-MIN_WINDOW_HEIGHT = 960
-# Lewy panel rankingu (F6).
-RANKING_CANVAS_WIDTH = 450
+DEFAULT_WINDOW_HEIGHT = 880
+MIN_WINDOW_HEIGHT = 660
+# Okładka na karcie sortowania kurczy sie razem z oknem (maks. z config.IMG_SIZE).
+MIN_CARD_COVER_SIZE = 96
+CARD_COVER_RESIZE_DELAY_MS = 60
+# Zapas na pasku zadania/ramce okna przy dopasowaniu startowej geometrii.
+WINDOW_SCREEN_MARGIN_X = 24
+WINDOW_SCREEN_MARGIN_Y = 100
+# Lewy panel rankingu (F6). U15: wezszy panel kosztem skracania tytulow.
+RANKING_CANVAS_WIDTH = 380
 RANKING_ROW_HEIGHT = 28
 RANKING_COVER_SIZE = 16
 RANKING_PADDING_X = 10
 RANKING_COVER_GAP = 8
 RANKING_ELO_WIDTH = 82
 RANKING_ELO_GAP = 8
+# Stala kolumna licznika gier: zmiana (1) na (10) nie przesuwa ELO ani odstepu.
+RANKING_GAMES_WIDTH = 44
+RANKING_ELO_GAMES_GAP = 8
 RANKING_HEADER_HEIGHT = 24
-# F15: numer pozycji jest w obu trybach; strzalka tylko w "Wstepnie posortowana".
+# F15: numer pozycji jest w obu trybach; zmiana pozycji tylko w "Wstepnie posortowana".
 RANKING_POSITION_COLUMN_WIDTH = 34
 RANKING_POSITION_GAP = 6
 RANKING_POSITION_RIGHT_X = RANKING_PADDING_X + RANKING_POSITION_COLUMN_WIDTH
@@ -81,17 +94,26 @@ RANKING_TEXT_MAX_WIDTH = (
     - RANKING_ELO_GAP
     - RANKING_PADDING_X
 )
-RANKING_ARROW_WIDTH = 12
-RANKING_ARROW_GAP = 6
-RANKING_ARROW_CENTER_X = (
-    RANKING_POSITION_RIGHT_X + RANKING_POSITION_GAP + RANKING_ARROW_WIDTH // 2
+# F15: strzalka zmiany pozycji (zakomentowane po U16, by latwo wrocic):
+# RANKING_ARROW_WIDTH = 12
+# RANKING_ARROW_GAP = 6
+# RANKING_ARROW_CENTER_X = (
+#     RANKING_POSITION_RIGHT_X + RANKING_POSITION_GAP + RANKING_ARROW_WIDTH // 2
+# )
+# U16: stala kolumna na wielocyfrowa liczbe miejsc zmiany pozycji (+N/-N/0).
+RANKING_CHANGE_COLUMN_WIDTH = 38
+RANKING_CHANGE_GAP = 6
+RANKING_CHANGE_CENTER_X = (
+    RANKING_POSITION_RIGHT_X
+    + RANKING_POSITION_GAP
+    + RANKING_CHANGE_COLUMN_WIDTH // 2
 )
 RANKING_PRESORTED_COVER_X = (
     RANKING_PADDING_X
     + RANKING_POSITION_COLUMN_WIDTH
     + RANKING_POSITION_GAP
-    + RANKING_ARROW_WIDTH
-    + RANKING_ARROW_GAP
+    + RANKING_CHANGE_COLUMN_WIDTH
+    + RANKING_CHANGE_GAP
 )
 RANKING_PRESORTED_TEXT_X = (
     RANKING_PRESORTED_COVER_X + RANKING_COVER_SIZE + RANKING_COVER_GAP
@@ -103,16 +125,58 @@ RANKING_PRESORTED_TEXT_MAX_WIDTH = (
     - RANKING_ELO_GAP
     - RANKING_PADDING_X
 )
-POSITION_ARROW_UP = "↑"
-POSITION_ARROW_DOWN = "↓"
-POSITION_ARROW_SAME = "-"
+# F15: poprzednie znaczniki strzalek (zakomentowane po U16):
+# POSITION_ARROW_UP = "↑"
+# POSITION_ARROW_DOWN = "↓"
+# POSITION_ARROW_SAME = "-"
+# U16: brak zmiany / brak pozycji startowej.
+POSITION_CHANGE_SAME = "0"
 RANKING_ROW_BG = "#242424"
 # Stały obszar na komunikaty (publikacja/reset): 2 linijki, żeby layout nie skakał.
 NOTICE_LINES = 2
 # Maks. szerokosc statusu odtwarzania w naglowku: zawsze jedna linia.
 PLAYBACK_STATUS_MAX_PX = 460
 DEFAULT_WINDOW_WIDTH = 1540
-MIN_WINDOW_WIDTH = 1360
+# U15: nizsze minimum (bylo 1320); wezszy ranking utrzymuje karty bez przycinania.
+MIN_WINDOW_WIDTH = 1240
+# Pionowe odstepy stalych wierszy karty (bez okladki), liczone przy skalowaniu.
+CARD_ELO_BOTTOM_PAD = 3
+CARD_PLAY_ROW_TOP_PAD = 2
+
+
+def fit_cover_size(
+    inner_width: int,
+    inner_height: int,
+    chrome_height: int,
+    max_size: int,
+    min_size: int = MIN_CARD_COVER_SIZE,
+) -> int:
+    """Dobiera kwadratowa okladke do dostepnej szerokosci i wysokosci karty.
+
+    `chrome_height` to suma wysokosci stalych elementow karty (bez okladki);
+    wynik jest ograniczony do `[min_size, max_size]` (z ochrona, gdy
+    `min_size > max_size`).
+    """
+    maximum = max(1, int(max_size))
+    minimum = max(1, min(int(min_size), maximum))
+    available_width = max(1, int(inner_width))
+    available_height = max(1, int(inner_height) - max(0, int(chrome_height)))
+    return max(minimum, min(maximum, available_width, available_height))
+
+
+def fit_window_size(screen_width: int, screen_height: int) -> Tuple[int, int]:
+    """Startowy rozmiar okna: domyslny, ale dopasowany do mniejszego ekranu."""
+    screen_width = max(1, int(screen_width))
+    screen_height = max(1, int(screen_height))
+    width = min(
+        DEFAULT_WINDOW_WIDTH,
+        max(MIN_WINDOW_WIDTH, screen_width - WINDOW_SCREEN_MARGIN_X),
+    )
+    height = min(
+        DEFAULT_WINDOW_HEIGHT,
+        max(MIN_WINDOW_HEIGHT, screen_height - WINDOW_SCREEN_MARGIN_Y),
+    )
+    return width, height
 
 
 def format_duration(duration_ms: int) -> str:
@@ -277,25 +341,61 @@ def format_ranking_elo_parts(track) -> Tuple[str, str]:
     return format_elo(track.rating), f"({int(track.games)})"
 
 
+def ranking_elo_games_positions(
+    elo_text: str,
+    games_text: str,
+    measure,
+) -> Tuple[float, float, float, float]:
+    """Stale pozycje ELO i licznika gier w wierszu rankingu.
+
+    ELO jest wyrownane do prawej stalej kolumny, a licznik gier zaczyna sie
+    po stalym odstepie od niej (wyrownany do lewej), wiec zmiana liczby cyfr
+    licznika nie przesuwa ELO ani odstepu miedzy nimi.
+    """
+    games_left_x = (
+        RANKING_CANVAS_WIDTH - RANKING_PADDING_X - RANKING_GAMES_WIDTH
+    )
+    elo_right_x = games_left_x - RANKING_ELO_GAMES_GAP
+    elo_left_x = elo_right_x - measure(elo_text)
+    games_right_x = games_left_x + measure(games_text)
+    return elo_left_x, elo_right_x, games_left_x, games_right_x
+
+
 def format_ranking_position(position: int) -> str:
     """Aktualna pozycja 1-based do prawej kolumny o stalej szerokosci 4 znakow."""
     return f"{int(position):>4d}"
 
 
-def ranking_position_arrow(
+# F15: poprzedni wskaznik strzalka (zakomentowany po U16):
+# def ranking_position_arrow(
+#     current_position: int,
+#     starting_position: Optional[int],
+# ) -> Tuple[str, str]:
+#     """Zwraca `(znak, kolor)` wskaznika F15: wyzej nizej / bez zmian."""
+#     if starting_position is None:
+#         return POSITION_ARROW_SAME, MUTED
+#     current = int(current_position)
+#     starting = int(starting_position)
+#     if current < starting:
+#         return POSITION_ARROW_UP, ACCENT
+#     if current > starting:
+#         return POSITION_ARROW_DOWN, LOSS
+#     return POSITION_ARROW_SAME, MUTED
+def ranking_position_change(
     current_position: int,
     starting_position: Optional[int],
 ) -> Tuple[str, str]:
-    """Zwraca `(znak, kolor)` wskaznika F15: wyzej nizej / bez zmian."""
+    """Zwraca `(liczba miejsc, kolor)` zmiany U16: `+N`, `-N` albo `0`."""
     if starting_position is None:
-        return POSITION_ARROW_SAME, MUTED
+        return POSITION_CHANGE_SAME, MUTED
     current = int(current_position)
     starting = int(starting_position)
-    if current < starting:
-        return POSITION_ARROW_UP, ACCENT
-    if current > starting:
-        return POSITION_ARROW_DOWN, LOSS
-    return POSITION_ARROW_SAME, MUTED
+    change = starting - current
+    if change > 0:
+        return f"+{change}", ACCENT
+    if change < 0:
+        return str(change), LOSS
+    return POSITION_CHANGE_SAME, MUTED
 
 
 def ranking_elo_color(
@@ -491,6 +591,7 @@ class SortView:
         self.playback = playback
         self.publisher = publisher
         self.img_size = int(img_size)
+        self._base_img_size = max(1, self.img_size)
         self.backup_dir = backup_dir
         self.language = normalize_language(language)
         self._on_language_change = on_language_change
@@ -525,12 +626,15 @@ class SortView:
 
         self.cards: Dict[str, dict] = {}
         self._card_images: Dict[str, ImageTk.PhotoImage] = {}
-        self._placeholder_photos: Dict[str, ImageTk.PhotoImage] = {}
+        self._placeholder_photos: Dict[Tuple[str, int], ImageTk.PhotoImage] = {}
         self._placeholder_font = None
+        self._placeholder_font_size = None
         self._cover_generation = {"left": 0, "right": 0}
         self._displayed_key = {"left": None, "right": None}
+        self._displayed_track = {"left": None, "right": None}
         self._cover_queue: "queue.Queue" = queue.Queue()
         self._poll_job: Optional[str] = None
+        self._cover_resize_job: Optional[str] = None
         self._last_vote_ts = 0.0
         self._playback_queue: "queue.Queue" = queue.Queue()
         self._playback_pending = 0
@@ -574,7 +678,10 @@ class SortView:
         self._header_title_font = tkfont.Font(root=self.root, font=FONT_TITLE)
         self._ranking_font = tkfont.Font(root=self.root, font=FONT_RANKING)
         self._ranking_elo_font = tkfont.Font(root=self.root, font=FONT_RANKING_ELO)
-        self._ranking_arrow_font = tkfont.Font(root=self.root, font=FONT_RANKING_ARROW)
+        # F15: self._ranking_arrow_font = tkfont.Font(...); U16:
+        self._ranking_change_font = tkfont.Font(
+            root=self.root, font=FONT_RANKING_CHANGE
+        )
         self._small_font = tkfont.Font(root=self.root, font=FONT_SMALL)
         self._status_font = tkfont.Font(root=self.root, font=FONT_STATUS)
         self._small_linespace = int(self._small_font.metrics("linespace"))
@@ -587,6 +694,7 @@ class SortView:
         self._render_pair(self.session.left, self.session.right)
         self._render_ranking()
         self._update_controls()
+        self._schedule_cover_resize()
         self._poll_queues()
 
     # -- okno i styl -------------------------------------------------------
@@ -596,7 +704,9 @@ class SortView:
         self.root.configure(bg=BASE_BG)
         if not self._manage_window:
             return
-        width, height = DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT
+        width, height = fit_window_size(
+            self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        )
         x = max(0, (self.root.winfo_screenwidth() - width) // 2)
         y = max(0, (self.root.winfo_screenheight() - height) // 2 - 20)
         self.root.geometry(f"{width}x{height}+{x}+{y}")
@@ -662,7 +772,7 @@ class SortView:
         style.configure(
             "Vote.TButton",
             font=("Segoe UI", 12, "bold"),
-            padding=(18, 10),
+            padding=(18, 7),
             background=ACCENT,
             foreground="#000000",
             borderwidth=0,
@@ -689,7 +799,7 @@ class SortView:
         style.configure(
             "Play.TButton",
             font=("Segoe UI", 9, "bold"),
-            padding=(10, 5),
+            padding=(10, 4),
             background="#2b2b2b",
             foreground=TEXT,
             borderwidth=0,
@@ -862,14 +972,14 @@ class SortView:
             highlightbackground=CARD_BORDER,
             highlightthickness=1,
             padx=20,
-            pady=18,
+            pady=6,
         )
         inner = tk.Frame(frame, bg=CARD_BG)
         inner.pack(fill="both", expand=True)
         inner.grid_columnconfigure(0, weight=1)
-        # Wiersz 5 to elastyczny odstep: okładka i tytuł są zawsze na górze,
+        # Wiersz 6 to elastyczny odstep: okładka i tytuł są zawsze na górze,
         # a przyciski zawsze na dole karty — niezaleznie od dlugosci tekstow.
-        inner.grid_rowconfigure(5, weight=1)
+        inner.grid_rowconfigure(6, weight=1)
 
         remove_var = tk.BooleanVar(value=False)
         remove_checkbox = ttk.Checkbutton(
@@ -878,10 +988,11 @@ class SortView:
             variable=remove_var,
             style="Removal.TCheckbutton",
         )
-        remove_checkbox.grid(row=0, column=0, sticky="e", pady=(0, 5))
+        remove_checkbox.grid(row=0, column=0, sticky="e", pady=(0, 0))
 
         cover = tk.Label(inner, bg=CARD_BG, bd=0)
-        cover.grid(row=1, column=0, pady=(0, 12))
+        cover.grid(row=1, column=0, pady=(0, 0))
+        inner.bind("<Configure>", self._on_card_resize)
 
         title = CopyableText(
             inner,
@@ -907,7 +1018,7 @@ class SortView:
             height=2,
             width=38,
             wrap="word",
-            pady=3,
+            pady=1,
             takefocus=1,
         )
         artist.grid(row=3, column=0, sticky="ew")
@@ -921,7 +1032,16 @@ class SortView:
             wraplength=320,
             justify="center",
         )
-        meta.grid(row=4, column=0, pady=(0, 10))
+        meta.grid(row=4, column=0)
+
+        elo = tk.Label(
+            inner,
+            text="",
+            font=FONT_CARD_ELO,
+            fg=MUTED,
+            bg=CARD_BG,
+        )
+        elo.grid(row=5, column=0, pady=(0, CARD_ELO_BOTTOM_PAD))
 
         key_hint = "←" if side == "left" else "→"
         button = ttk.Button(
@@ -930,10 +1050,10 @@ class SortView:
             style="Vote.TButton",
             command=lambda: self._vote(side),
         )
-        button.grid(row=6, column=0, pady=(4, 0))
+        button.grid(row=7, column=0, pady=(0, 0))
 
         play_row = tk.Frame(inner, bg=CARD_BG)
-        play_row.grid(row=7, column=0, pady=(10, 0))
+        play_row.grid(row=8, column=0, pady=(CARD_PLAY_ROW_TOP_PAD, 0))
 
         play0 = ttk.Button(
             play_row,
@@ -960,7 +1080,9 @@ class SortView:
             "title": title,
             "artist": artist,
             "meta": meta,
+            "elo": elo,
             "button": button,
+            "play_row": play_row,
             "play0": play0,
             "play1": play1,
         }
@@ -1548,7 +1670,7 @@ class SortView:
                     tags=("ranking_current", f"key:{track.track_key}"),
                 )
 
-            # Numer porzadkowy jest w obu trybach; strzalka tylko w presorted.
+            # Numer porzadkowy jest w obu trybach; zmiana pozycji tylko w presorted.
             canvas.create_text(
                 RANKING_POSITION_RIGHT_X,
                 center_y,
@@ -1559,17 +1681,30 @@ class SortView:
                 tags=("ranking_position", f"key:{track.track_key}"),
             )
             if presorted:
-                arrow, arrow_color = ranking_position_arrow(
+                # F15 (poprzednio): strzalka zmiany pozycji.
+                # arrow, arrow_color = ranking_position_arrow(
+                #     position, start_positions.get(track.track_key)
+                # )
+                # canvas.create_text(
+                #     RANKING_ARROW_CENTER_X,
+                #     center_y,
+                #     anchor="center",
+                #     text=arrow,
+                #     font=self._ranking_arrow_font,
+                #     fill=arrow_color,
+                #     tags=("ranking_arrow", f"key:{track.track_key}"),
+                # )
+                change_text, change_color = ranking_position_change(
                     position, start_positions.get(track.track_key)
                 )
                 canvas.create_text(
-                    RANKING_ARROW_CENTER_X,
+                    RANKING_CHANGE_CENTER_X,
                     center_y,
                     anchor="center",
-                    text=arrow,
-                    font=self._ranking_arrow_font,
-                    fill=arrow_color,
-                    tags=("ranking_arrow", f"key:{track.track_key}"),
+                    text=change_text,
+                    font=self._ranking_change_font,
+                    fill=change_color,
+                    tags=("ranking_change", f"key:{track.track_key}"),
                 )
 
             label = format_ranking_label(track, self.language)
@@ -1623,10 +1758,16 @@ class SortView:
                 self._ranking_highlights.get(track.track_key),
             )
             elo_text, games_text = format_ranking_elo_parts(track)
-            games_right_x = RANKING_CANVAS_WIDTH - RANKING_PADDING_X
-            games_left_x = games_right_x - self._ranking_elo_font.measure(games_text)
-            elo_right_x = games_left_x - self._ranking_elo_font.measure(" ")
-            elo_left_x = elo_right_x - self._ranking_elo_font.measure(elo_text)
+            (
+                elo_left_x,
+                elo_right_x,
+                games_left_x,
+                games_right_x,
+            ) = ranking_elo_games_positions(
+                elo_text,
+                games_text,
+                self._ranking_elo_font.measure,
+            )
             label_right_x = text_x + self._ranking_font.measure(fitted_label)
             self._ranking_copy_rows.append(
                 {
@@ -1643,9 +1784,9 @@ class SortView:
                 }
             )
             canvas.create_text(
-                RANKING_CANVAS_WIDTH - RANKING_PADDING_X,
+                games_left_x,
                 center_y,
-                anchor="e",
+                anchor="w",
                 text=games_text,
                 font=self._ranking_elo_font,
                 fill=TEXT,
@@ -1738,8 +1879,14 @@ class SortView:
         low, high = sorted((start[0], end[0]))
         for row_index in range(low, high + 1):
             y = row_index * RANKING_ROW_HEIGHT
+            # U15/U16: zaznaczanie zaczyna sie przy etykiecie w aktualnym ukladzie
+            # (w presorted jest przesunieta przez kolumne zmiany pozycji).
+            if row_index < len(self._ranking_copy_rows):
+                text_x = self._ranking_copy_rows[row_index]["label_x"]
+            else:
+                text_x = RANKING_TEXT_X
             rectangle = canvas.create_rectangle(
-                RANKING_TEXT_X - 3,
+                text_x - 3,
                 y + 1,
                 RANKING_CANVAS_WIDTH - 2,
                 y + RANKING_ROW_HEIGHT - 1,
@@ -1810,7 +1957,7 @@ class SortView:
             "<Down>", lambda _event: self._run_shortcut(self._vote, "draw")
         )
         self.root.bind(
-            "<space>", lambda _event: self._run_shortcut(self._pause)
+            "<Up>", lambda _event: self._run_shortcut(self._pause)
         )
         self.root.bind(
             "<Shift-Left>",
@@ -1836,22 +1983,90 @@ class SortView:
 
     # -- okładki -----------------------------------------------------------
 
+    def _on_card_resize(self, _event=None) -> None:
+        if self._shutdown:
+            return
+        self._schedule_cover_resize()
+
+    def _schedule_cover_resize(self) -> None:
+        if self._shutdown or self._cover_resize_job is not None:
+            return
+        try:
+            self._cover_resize_job = self.root.after(
+                CARD_COVER_RESIZE_DELAY_MS, self._apply_responsive_cover_size
+            )
+        except tk.TclError:
+            self._cover_resize_job = None
+
+    def _responsive_cover_size(self) -> int:
+        card = self.cards.get("left") if getattr(self, "cards", None) else None
+        if not card:
+            return self.img_size
+        inner = card.get("inner")
+        fixed_keys = (
+            "remove_checkbox",
+            "title",
+            "artist",
+            "meta",
+            "elo",
+            "button",
+            "play_row",
+        )
+        fixed_widgets = [card.get(key) for key in fixed_keys]
+        if inner is None or any(widget is None for widget in fixed_widgets):
+            return self.img_size
+        inner_width = int(inner.winfo_width())
+        inner_height = int(inner.winfo_height())
+        if inner_width <= 1 or inner_height <= 1:
+            return self.img_size
+        chrome_height = sum(int(widget.winfo_reqheight()) for widget in fixed_widgets)
+        chrome_height += CARD_ELO_BOTTOM_PAD + CARD_PLAY_ROW_TOP_PAD
+        return fit_cover_size(
+            inner_width,
+            inner_height,
+            chrome_height,
+            self._base_img_size,
+            MIN_CARD_COVER_SIZE,
+        )
+
+    def _apply_responsive_cover_size(self) -> None:
+        self._cover_resize_job = None
+        if self._shutdown:
+            return
+        new_size = self._responsive_cover_size()
+        if new_size == self.img_size:
+            return
+        self.img_size = new_size
+        self._placeholder_photos.clear()
+        displayed = getattr(self, "_displayed_track", {})
+        for side in ("left", "right"):
+            if side in self.cards:
+                self._load_cover(side, displayed.get(side))
+
     def _get_placeholder_font(self):
-        if self._placeholder_font is None:
+        font_size = max(
+            10, min(20, int(round(20 * self.img_size / 300.0)))
+        )
+        if (
+            self._placeholder_font is None
+            or self._placeholder_font_size != font_size
+        ):
             font = None
             for filename in ("segoeuib.ttf", "arialbd.ttf", "arial.ttf"):
                 try:
-                    font = ImageFont.truetype(filename, 20)
+                    font = ImageFont.truetype(filename, font_size)
                     break
                 except OSError:
                     continue
             if font is None:
                 font = ImageFont.load_default()
             self._placeholder_font = font
+            self._placeholder_font_size = font_size
         return self._placeholder_font
 
     def _placeholder_photo(self, text: str) -> ImageTk.PhotoImage:
-        photo = self._placeholder_photos.get(text)
+        key = (text, self.img_size)
+        photo = self._placeholder_photos.get(key)
         if photo is not None:
             return photo
 
@@ -1869,7 +2084,7 @@ class SortView:
         draw.text((x, y), text, font=font, fill=(150, 150, 155))
 
         photo = ImageTk.PhotoImage(image)
-        self._placeholder_photos[text] = photo
+        self._placeholder_photos[key] = photo
         return photo
 
     def _set_image(self, side: str, photo: ImageTk.PhotoImage) -> None:
@@ -1897,6 +2112,7 @@ class SortView:
     def _load_cover(self, side: str, track) -> None:
         self._cover_generation[side] += 1
         generation = self._cover_generation[side]
+        self._displayed_track[side] = track
 
         if track is None:
             self._displayed_key[side] = None
@@ -2162,6 +2378,12 @@ class SortView:
     def shutdown(self) -> None:
         """Zatrzymuje petle UI tej instancji i usuwa jej widgety (F11)."""
         self._shutdown = True
+        if self._cover_resize_job is not None:
+            try:
+                self.root.after_cancel(self._cover_resize_job)
+            except tk.TclError:
+                pass
+            self._cover_resize_job = None
         if self._poll_job is not None:
             try:
                 self.root.after_cancel(self._poll_job)
@@ -2172,7 +2394,7 @@ class SortView:
             "<Left>",
             "<Right>",
             "<Down>",
-            "<space>",
+            "<Up>",
             "<Shift-Left>",
             "<Control-Left>",
             "<Shift-Right>",
@@ -2682,6 +2904,7 @@ class SortView:
             card["title"].set_text("—")
             card["artist"].set_text("")
             card["meta"].configure(text="", fg=MUTED)
+            card["elo"].configure(text="")
             card["remove_var"].set(False)
             card["remove_checkbox"].configure(state="disabled")
             card["button"].configure(
@@ -2710,6 +2933,9 @@ class SortView:
                 meta = local_label + (f" • {meta}" if track.duration_ms else "")
             meta_color = MUTED
         card["meta"].configure(text=meta, fg=meta_color)
+        card["elo"].configure(
+            text=tr("sort.card_elo", self.language, rating=format_elo(track.rating))
+        )
         card["button"].configure(
             text=f"{arrow}  {tr('sort.vote', self.language)} ({key_hint})",
             state="normal",
@@ -2734,20 +2960,72 @@ class SortView:
         )
         self._load_cover(side, track)
 
+    def _return_focus_from_matchmaking(self) -> None:
+        """Zamyka popup dropdownu, czyści zaznaczenie i przenosi fokus na ranking."""
+        selector = getattr(self, "matchmaking_selector", None)
+
+        def clear_selector_selection() -> None:
+            if selector is None:
+                return
+            try:
+                selector.selection_clear()
+            except (AttributeError, tk.TclError):
+                try:
+                    selector.tk.call(selector._w, "selection", "clear")
+                except (AttributeError, tk.TclError):
+                    pass
+
+        if selector is not None:
+            try:
+                selector.tk.call("ttk::combobox::Unpost", selector._w)
+            except (AttributeError, tk.TclError):
+                pass
+        # Zaznaczenie tekstu w readonly Combobox zostaje po wyborze (szare tło).
+        clear_selector_selection()
+        target = getattr(self, "ranking_canvas", None)
+        if target is None:
+            target = getattr(self, "container", None)
+        if target is None:
+            target = getattr(self, "root", None)
+        if target is None:
+            return
+
+        def focus_target() -> None:
+            try:
+                target.focus_set()
+            except (AttributeError, tk.TclError):
+                pass
+            clear_selector_selection()
+
+        root = getattr(self, "root", None)
+        if root is not None and hasattr(root, "after_idle"):
+            try:
+                # TCombobox po zdarzeniu <<ComboboxSelected>> sam przywraca
+                # fokus na siebie, więc przenosimy go dopiero po jego obsłudze.
+                root.after_idle(focus_target)
+                return
+            except tk.TclError:
+                pass
+        focus_target()
+
     def _on_matchmaking_selected(self, _event=None) -> None:
         if self._publishing:
             self.matchmaking_var.set(
                 matchmaking_label(self.session.matchmaking_method, self.language)
             )
+            self._return_focus_from_matchmaking()
             return
         method_key = self._matchmaking_label_to_key.get(self.matchmaking_var.get())
         if method_key is None:
+            self._return_focus_from_matchmaking()
             return
         if not self.session.set_matchmaking_method(method_key):
+            self._return_focus_from_matchmaking()
             return
         self._matchmaking_key = method_key
         self._render_pair(self.session.left, self.session.right)
         self._render_ranking()
+        self._return_focus_from_matchmaking()
 
     def _vote(self, side: str) -> None:
         if self._publishing:

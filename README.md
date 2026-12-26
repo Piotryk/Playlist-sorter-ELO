@@ -14,7 +14,7 @@ SpotifySorterELO helps you sort your Spotify playlist by preference by comparing
 
 1. Copy `.env.example` to `.env` and fill in `SPOTIPY_CLIENT_ID`, `SPOTIPY_CLIENT_SECRET`, and `SPOTIPY_CLIENT_URL` (Redirect URIs).
 2. `SCOPE_MASTER` in `.env` must include:
-   `playlist-read-private playlist-read-collaborative playlist-modify-public playlist-modify-private user-read-playback-state user-modify-playback-state`.
+   `playlist-read-private playlist-read-collaborative playlist-modify-public playlist-modify-private user-read-private user-read-playback-state user-modify-playback-state`.
 3. After changing the permission scope, delete `data/oauth_cache` and sign in again on the next launch (Spotify will open your browser).
 
 Settings, comparison history, backups, and covers are stored locally in the `data/` directory. The `.env` file is not part of the repository.
@@ -94,6 +94,6 @@ The **Reset marks…** button clears only removal marks on the current playlist.
 |---|---|
 | `←` / `→` | choose the left / right track |
 | `↓` | mark the current pair as a draw |
-| `Space` | pause playback |
+| `↑` | pause playback |
 | `Shift` + `←` / `→` | play the left / right track from 0:00 |
 | `Ctrl` + `←` / `→` | play the left / right track from 1:00 |

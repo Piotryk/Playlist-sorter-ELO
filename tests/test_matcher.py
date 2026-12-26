@@ -6,9 +6,16 @@ import defaults
 from matcher import (
     BALANCED_MATCHMAKING_METHOD,
     DEFAULT_MATCHMAKING_METHOD,
+    FOCUS_BOTTOM_BOTH_METHOD,
+    FOCUS_BOTTOM_ONE_METHOD,
+    FOCUS_MIDDLE_BOTH_METHOD,
+    FOCUS_MIDDLE_ONE_METHOD,
+    FOCUS_TOP_BOTH_METHOD,
+    FOCUS_TOP_ONE_METHOD,
     KEEP_ONE_MATCHMAKING_METHOD,
     MATCHMAKING_METHODS,
     MINI_TOURNAMENT_METHOD,
+    NEW_TRACKS_METHOD,
     RANDOM_MATCHMAKING_METHOD,
     MatchmakingMethod,
     MatchmakingState,
@@ -35,6 +42,7 @@ class MatcherTest(unittest.TestCase):
             rng=random.Random(seed),
             lookahead=lookahead,
             exclude_pair=exclude_pair,
+            method_key=BALANCED_MATCHMAKING_METHOD,
         )
 
     def test_all_matchmaking_methods_are_available_and_mini_tournament_is_default(self):
@@ -45,15 +53,22 @@ class MatcherTest(unittest.TestCase):
             {
                 BALANCED_MATCHMAKING_METHOD,
                 MINI_TOURNAMENT_METHOD,
+                NEW_TRACKS_METHOD,
                 RANDOM_MATCHMAKING_METHOD,
                 KEEP_ONE_MATCHMAKING_METHOD,
+                FOCUS_TOP_BOTH_METHOD,
+                FOCUS_TOP_ONE_METHOD,
+                FOCUS_BOTTOM_BOTH_METHOD,
+                FOCUS_BOTTOM_ONE_METHOD,
+                FOCUS_MIDDLE_BOTH_METHOD,
+                FOCUS_MIDDLE_ONE_METHOD,
             },
         )
         self.assertEqual(DEFAULT_MATCHMAKING_METHOD, MINI_TOURNAMENT_METHOD)
 
     def test_matchmaking_defaults_are_centralized(self):
-        self.assertEqual(defaults.MINI_TOURNAMENT_TRACK_COUNT, 10)
-        self.assertEqual(defaults.MINI_TOURNAMENT_GAMES, 3)
+        self.assertEqual(defaults.MINI_TOURNAMENT_TRACK_COUNT, 8)
+        self.assertEqual(defaults.MINI_TOURNAMENT_GAMES, 16)
         self.assertEqual(defaults.KEEP_ONE_PROBABILITY, 1.0)
 
     def test_registered_method_dispatches_to_its_selector(self):
@@ -92,7 +107,9 @@ class MatcherTest(unittest.TestCase):
                 state=state,
             )
 
-        self.assertEqual(set(pair), {"A", "B"})
+        self.assertEqual(len(pair), 2)
+        self.assertNotEqual(pair[0], pair[1])
+        self.assertTrue(set(pair) <= state.tournament_track_keys)
         self.assertEqual(state.tournament_track_keys, frozenset({"A", "B", "C"}))
 
     def test_mini_tournament_randomly_samples_when_minimum_game_pool_is_too_large(self):

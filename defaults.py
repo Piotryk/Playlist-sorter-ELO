@@ -5,11 +5,16 @@ stałych, żeby wartości startowe i progi nie były powielane w kodzie.
 """
 
 INITIAL_RATING = 1500.0
-MIN_GAMES = 5
+MIN_GAMES = 10
 
-MINI_TOURNAMENT_TRACK_COUNT = 10
-MINI_TOURNAMENT_GAMES = 3
+MINI_TOURNAMENT_TRACK_COUNT = 8
+MINI_TOURNAMENT_GAMES = MINI_TOURNAMENT_TRACK_COUNT / 2 * 4
 KEEP_ONE_PROBABILITY = 1.0
+
+# Tryby Focus: jaka część rankingu (od góry/dołu/środka) ma odpowiadać za
+# jaką część ważonych wyborów utworu.
+FOCUS_BAND_FRACTION = 0.2
+FOCUS_BAND_SHARE = 0.8
 
 K_YOUNG = 40.0
 K_MID = 20.0

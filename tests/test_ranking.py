@@ -9,10 +9,17 @@ from ui.sort_view import (
     ACCENT,
     LOSS,
     MUTED,
-    POSITION_ARROW_DOWN,
-    POSITION_ARROW_SAME,
-    POSITION_ARROW_UP,
+    POSITION_CHANGE_SAME,
+    RANKING_CANVAS_WIDTH,
+    RANKING_CHANGE_CENTER_X,
+    RANKING_ELO_GAMES_GAP,
+    RANKING_GAMES_WIDTH,
+    RANKING_PADDING_X,
+    RANKING_PRESORTED_COVER_X,
+    RANKING_PRESORTED_TEXT_MAX_WIDTH,
+    RANKING_PRESORTED_TEXT_X,
     RANKING_ROW_HEIGHT,
+    RANKING_TEXT_MAX_WIDTH,
     RANKING_TEXT_X,
     SortView,
     TEXT,
@@ -25,7 +32,8 @@ from ui.sort_view import (
     format_ranking_label,
     format_ranking_position,
     ranking_elo_color,
-    ranking_position_arrow,
+    ranking_elo_games_positions,
+    ranking_position_change,
     sanitize_title,
 )
 
@@ -71,6 +79,28 @@ def make_track(
 
 
 class RankingRenderTest(unittest.TestCase):
+    def test_ranking_elo_and_games_positions_keep_fixed_spacing(self):
+        def measure(text):
+            return len(text) * 8
+
+        elo_left_1, elo_right_1, games_left_1, games_right_1 = (
+            ranking_elo_games_positions("1520", "(1)", measure)
+        )
+        elo_left_2, elo_right_2, games_left_2, games_right_2 = (
+            ranking_elo_games_positions("1520", "(10)", measure)
+        )
+
+        # Zmiana liczby cyfr gier nie przesuwa ELO ani poczatku licznika gier.
+        self.assertEqual(elo_left_1, elo_left_2)
+        self.assertEqual(elo_right_1, elo_right_2)
+        self.assertEqual(games_left_1, games_left_2)
+        self.assertEqual(games_left_1 - elo_right_1, RANKING_ELO_GAMES_GAP)
+        self.assertEqual(games_right_2 - games_left_2, 32)
+        self.assertEqual(
+            games_left_1 + RANKING_GAMES_WIDTH,
+            RANKING_CANVAS_WIDTH - RANKING_PADDING_X,
+        )
+
     def test_marked_track_renders_visible_strikethrough(self):
         track = make_track(marked_for_removal=True)
         canvas = Mock()
@@ -94,7 +124,7 @@ class RankingRenderTest(unittest.TestCase):
         view._ranking_photo_items = {}
         view._ranking_font = font
         view._ranking_elo_font = font
-        view._ranking_arrow_font = font
+        view._ranking_change_font = font
         view._small_font = font
         view._mini_photos = {}
         view._mini_placeholder_photo = Mock(return_value=object())
@@ -117,6 +147,186 @@ class RankingRenderTest(unittest.TestCase):
         self.assertEqual(args[2], RANKING_TEXT_X + font.measure("Artysta - Tytuł"))
         self.assertEqual(args[3], RANKING_ROW_HEIGHT // 2)
         self.assertEqual(kwargs["tags"], ("ranking_strikethrough", "key:K"))
+
+    def test_ranking_render_keeps_elo_x_stable_when_game_digits_change(self):
+        tracks = [
+            make_track(1520.0, games=1, rating_key="A"),
+            make_track(1520.0, games=10, rating_key="B"),
+        ]
+        canvas = Mock()
+        canvas.yview.return_value = (0.0, 1.0)
+        canvas.winfo_height.return_value = 400
+        font = Mock()
+        font.measure.side_effect = lambda text: len(text) * 8
+        repo = SimpleNamespace(
+            get_ranked_tracks=Mock(return_value=tracks),
+            get_playlist_rating_mode=Mock(return_value="default"),
+        )
+        view = object.__new__(SortView)
+        view.ranking_canvas = canvas
+        view.ranking_header_canvas = Mock()
+        view.language = "pl"
+        view._ranking_tracks = []
+        view._ranking_copy_rows = []
+        view._ranking_selection_start = None
+        view._ranking_selection_end = None
+        view._ranking_highlights = {}
+        view._ranking_photo_items = {}
+        view._ranking_font = font
+        view._ranking_elo_font = font
+        view._ranking_change_font = font
+        view._small_font = font
+        view._mini_photos = {}
+        view._mini_placeholder_photo = Mock(return_value=object())
+        view._queue_mini_cover = Mock()
+        view._update_ranking_scrollregion = Mock()
+        view.session = SimpleNamespace(
+            repo=repo,
+            playlist_id="PL",
+            left=None,
+            right=None,
+            elo_config=SimpleNamespace(initial_rating=1500.0),
+        )
+
+        SortView._render_ranking(view)
+
+        elo_x = {}
+        games_x = {}
+        for call in canvas.create_text.call_args_list:
+            tags = call.kwargs.get("tags") or ()
+            key = next((tag[4:] for tag in tags if tag.startswith("key:")), None)
+            if "ranking_elo" in tags:
+                elo_x[key] = call.args[0]
+            elif "ranking_games" in tags:
+                games_x[key] = call.args[0]
+        self.assertEqual(elo_x["A"], elo_x["B"])
+        self.assertEqual(games_x["A"], games_x["B"])
+        self.assertEqual(games_x["A"] - elo_x["A"], RANKING_ELO_GAMES_GAP)
+
+    def test_presorted_ranking_renders_change_column_and_aligned_selection(self):
+        long_track = Rating(
+            **{
+                **make_track(1520.0, games=1, rating_key="A").__dict__,
+                "name": (
+                    "Bardzo długi tytuł utworu do sprawdzenia skracania "
+                    "w węższej kolumnie rankingu"
+                ),
+            }
+        )
+        tracks = [
+            long_track,
+            make_track(1510.0, games=1, rating_key="B"),
+            make_track(1500.0, games=1, rating_key="C"),
+        ]
+        canvas = Mock()
+        canvas.yview.return_value = (0.0, 1.0)
+        canvas.winfo_height.return_value = 400
+        font = Mock()
+        font.measure.side_effect = lambda text: len(text) * 8
+        repo = SimpleNamespace(
+            get_ranked_tracks=Mock(return_value=tracks),
+            get_playlist_rating_mode=Mock(return_value="presorted"),
+            get_ranking_start_positions=Mock(
+                return_value={"A": 2, "B": 4, "C": 2}
+            ),
+        )
+        view = object.__new__(SortView)
+        view.ranking_canvas = canvas
+        view.ranking_header_canvas = Mock()
+        view.language = "pl"
+        view._ranking_tracks = []
+        view._ranking_copy_rows = []
+        view._ranking_selection_start = None
+        view._ranking_selection_end = None
+        view._ranking_highlights = {}
+        view._ranking_photo_items = {}
+        view._ranking_font = font
+        view._ranking_elo_font = font
+        view._ranking_change_font = font
+        view._small_font = font
+        view._mini_photos = {}
+        view._mini_placeholder_photo = Mock(return_value=object())
+        view._queue_mini_cover = Mock()
+        view._update_ranking_scrollregion = Mock()
+        view.session = SimpleNamespace(
+            repo=repo,
+            playlist_id="PL",
+            left=None,
+            right=None,
+            elo_config=SimpleNamespace(initial_rating=1500.0),
+        )
+
+        SortView._render_ranking(view)
+
+        changes = {}
+        label_text = {}
+        for call in canvas.create_text.call_args_list:
+            tags = call.kwargs.get("tags") or ()
+            key = next((tag[4:] for tag in tags if tag.startswith("key:")), None)
+            if "ranking_change" in tags:
+                changes[key] = (
+                    call.args[0],
+                    call.kwargs["text"],
+                    call.kwargs["fill"],
+                    call.kwargs["font"],
+                    call.kwargs["anchor"],
+                )
+            elif "ranking_label" in tags:
+                label_text[key] = call.kwargs["text"]
+
+        self.assertEqual(set(changes), {"A", "B", "C"})
+        for key, (_x, _text, _fill, used_font, anchor) in changes.items():
+            self.assertEqual(changes[key][0], RANKING_CHANGE_CENTER_X)
+            self.assertEqual(used_font, font)
+            self.assertEqual(anchor, "center")
+        self.assertEqual(changes["A"][1:3], ("+1", ACCENT))
+        self.assertEqual(changes["B"][1:3], ("+2", ACCENT))
+        self.assertEqual(changes["C"][1:3], ("-1", LOSS))
+        self.assertFalse(
+            any(
+                "ranking_arrow" in (call.kwargs.get("tags") or ())
+                for call in canvas.create_text.call_args_list
+            )
+        )
+        # Tytul w presorted jest skracany do waszej kolumny z kolumna zmiany.
+        self.assertTrue(label_text["A"].endswith("…"))
+        self.assertLessEqual(font.measure(label_text["A"]), RANKING_PRESORTED_TEXT_MAX_WIDTH)
+
+        # Zaznaczanie zaczyna sie przy etykiecie presorted, a nie w kolumnie zmiany.
+        view._ranking_selection_start = (0, 0)
+        view._ranking_selection_end = (0, 1)
+        SortView._draw_ranking_selection(view)
+        rect_args, _rect_kwargs = canvas.create_rectangle.call_args
+        self.assertEqual(rect_args[0], RANKING_PRESORTED_TEXT_X - 3)
+
+    def test_narrower_ranking_column_truncates_presorted_title_earlier(self):
+        def measure(text):
+            return len(text) * 4
+
+        text = "Bardzo długi artysta - Bardzo długi tytuł utworu"
+        default_fitted = fit_title_lines(
+            text,
+            RANKING_TEXT_MAX_WIDTH,
+            measure,
+            max_lines=1,
+            ellipsis="…",
+        )
+        presorted_fitted = fit_title_lines(
+            text,
+            RANKING_PRESORTED_TEXT_MAX_WIDTH,
+            measure,
+            max_lines=1,
+            ellipsis="…",
+        )
+        self.assertLess(len(presorted_fitted), len(default_fitted))
+        self.assertTrue(presorted_fitted.endswith("…"))
+        self.assertLessEqual(
+            measure(presorted_fitted), RANKING_PRESORTED_TEXT_MAX_WIDTH
+        )
+        self.assertEqual(
+            RANKING_PRESORTED_COVER_X + 16 + 8,
+            RANKING_PRESORTED_TEXT_X,
+        )
 
 
 class RepositoryRankingTest(unittest.TestCase):
@@ -317,17 +527,19 @@ class RankingDisplayHelpersTest(unittest.TestCase):
         # Szersze niz 4 cyfry nie sa ucinane.
         self.assertEqual(format_ranking_position(12345), "12345")
 
-    def test_ranking_position_arrow_direction_and_colors(self):
-        self.assertEqual(ranking_position_arrow(1, 3), (POSITION_ARROW_UP, ACCENT))
+    def test_ranking_position_change_returns_signed_number_and_colors(self):
+        self.assertEqual(ranking_position_change(1, 4), ("+3", ACCENT))
+        self.assertEqual(ranking_position_change(6, 2), ("-4", LOSS))
         self.assertEqual(
-            ranking_position_arrow(5, 2), (POSITION_ARROW_DOWN, LOSS)
+            ranking_position_change(2, 2), (POSITION_CHANGE_SAME, MUTED)
         )
         self.assertEqual(
-            ranking_position_arrow(2, 2), (POSITION_ARROW_SAME, MUTED)
+            ranking_position_change(2, None), (POSITION_CHANGE_SAME, MUTED)
         )
-        self.assertEqual(
-            ranking_position_arrow(2, None), (POSITION_ARROW_SAME, MUTED)
-        )
+        # Wielocyfrowe zmiany (takze 4 cyfry) mieszcza sie w stalej kolumnie.
+        self.assertEqual(ranking_position_change(1, 13), ("+12", ACCENT))
+        self.assertEqual(ranking_position_change(21, 9), ("-12", LOSS))
+        self.assertEqual(ranking_position_change(1, 1235), ("+1234", ACCENT))
 
 
 class RankingStartPositionsTest(unittest.TestCase):

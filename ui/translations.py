@@ -11,12 +11,12 @@ LANGUAGE_SETTING_KEY = "ui_language"
 
 _TEXTS = {
     "app.chooser_title": {
-        "en": "Spotify Sorter ELO",
-        "pl": "Spotify Sorter ELO",
+        "en": "Spotify Sorter",
+        "pl": "Spotify Sorter",
     },
     "app.sort_title": {
-        "en": "Spotify Sorter ELO",
-        "pl": "Spotify Sorter ELO ",
+        "en": "Spotify Sorter",
+        "pl": "Spotify Sorter ",
     },
     "language.english": {"en": "EN", "pl": "EN"},
     "language.polish": {"en": "PL", "pl": "PL"},
@@ -152,6 +152,7 @@ _TEXTS = {
         "pl": "Zaznacz do usunięcia",
     },
     "sort.vote": {"en": "Choose", "pl": "Wybieram"},
+    "sort.card_elo": {"en": "Current ELO: {rating}", "pl": "Obecne ELO: {rating}"},
     "sort.play_start": {"en": "▶  From 0:00 ({shortcut})", "pl": "▶  Od 0:00 ({shortcut})"},
     "sort.play_minute": {"en": "▶  From 1:00 ({shortcut})", "pl": "▶  Od 1:00 ({shortcut})"},
     "sort.back": {
@@ -167,9 +168,34 @@ _TEXTS = {
         "en": "Mini-tournament (default)",
         "pl": "Mini-turniej (domyślny)",
     },
+    "matchmaking.new_tracks": {"en": "New tracks", "pl": "Nowe utwory"},
     "matchmaking.balanced": {"en": "Fewest games", "pl": "Najmniej gier"},
     "matchmaking.keep_one": {"en": "Keep one", "pl": "Zachowaj jedno"},
     "matchmaking.random": {"en": "Random", "pl": "Losowy"},
+    "matchmaking.focus_top_both": {
+        "en": "Focus top (both weighted)",
+        "pl": "Głównie top (oba z rozkładu)",
+    },
+    "matchmaking.focus_top_one": {
+        "en": "Focus top (one + random)",
+        "pl": "Głównie top (jeden + losowy)",
+    },
+    "matchmaking.focus_bottom_both": {
+        "en": "Focus bottom (both weighted)",
+        "pl": "Głównie dół (oba z rozkładu)",
+    },
+    "matchmaking.focus_bottom_one": {
+        "en": "Focus bottom (one + random)",
+        "pl": "Głównie dół (jeden + losowy)",
+    },
+    "matchmaking.focus_middle_both": {
+        "en": "Focus middle (both weighted)",
+        "pl": "Głównie środek (oba z rozkładu)",
+    },
+    "matchmaking.focus_middle_one": {
+        "en": "Focus middle (one + random)",
+        "pl": "Głównie środek (jeden + losowy)",
+    },
     "sort.auto_pause": {"en": "Auto-pause", "pl": "Auto-pauza"},
     "sort.pause": {"en": "⏸  Pause", "pl": "⏸  Pauza"},
     "sort.draw": {"en": "Draw (↓)", "pl": "Remis (↓)"},
@@ -382,9 +408,16 @@ def validate_catalogs() -> None:
 def matchmaking_label(method_key: str, language: str = DEFAULT_LANGUAGE) -> str:
     keys = {
         "mini_tournament": "matchmaking.mini_tournament",
+        "new_tracks": "matchmaking.new_tracks",
         "balanced": "matchmaking.balanced",
         "keep_one": "matchmaking.keep_one",
         "random": "matchmaking.random",
+        "focus_top_both": "matchmaking.focus_top_both",
+        "focus_top_one": "matchmaking.focus_top_one",
+        "focus_bottom_both": "matchmaking.focus_bottom_both",
+        "focus_bottom_one": "matchmaking.focus_bottom_one",
+        "focus_middle_both": "matchmaking.focus_middle_both",
+        "focus_middle_one": "matchmaking.focus_middle_one",
     }
     return tr(keys[method_key], language)
 

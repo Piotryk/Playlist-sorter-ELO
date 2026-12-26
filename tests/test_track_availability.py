@@ -48,6 +48,8 @@ def _track(key="T1", uri=None, **overrides):
         duration_ms=200000,
         is_local=False,
         marked_for_removal=False,
+        rating=1500.0,
+        games=0,
     )
     values.update(overrides)
     return SimpleNamespace(**values)
@@ -58,6 +60,7 @@ def _card():
         "title": _FakeWidget(),
         "artist": _FakeWidget(),
         "meta": _FakeWidget(),
+        "elo": _FakeWidget(),
         "remove_var": _FakeWidget(),
         "remove_checkbox": _FakeWidget(),
         "button": _FakeWidget(),
@@ -232,6 +235,28 @@ class AvailabilityFlowTests(unittest.TestCase):
         self.assertEqual(
             app.cards["right"]["play1"].cget("state"), "normal"
         )
+
+    def test_render_card_shows_current_elo_below_duration(self):
+        app = object.__new__(SortView)
+        app.language = "pl"
+        app.playback = object()
+        app.track_availability = {}
+        app.cards = {"left": _card(), "right": _card()}
+        app._load_cover = Mock()
+        app._fit_title = lambda title: title
+
+        SortView._render_card(app, "left", _track("T1", rating=1520.4))
+
+        card = app.cards["left"]
+        self.assertEqual(card["meta"].cget("text"), "3:20")
+        self.assertEqual(card["elo"].cget("text"), "Obecne ELO: 1520")
+
+        app.language = "en"
+        SortView._render_card(app, "left", _track("T1", rating=1480.6))
+        self.assertEqual(card["elo"].cget("text"), "Current ELO: 1481")
+
+        SortView._render_card(app, "right", None)
+        self.assertEqual(app.cards["right"]["elo"].cget("text"), "")
 
     def test_playback_error_text_has_exact_market_warning(self):
         self.assertIn(

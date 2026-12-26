@@ -14,7 +14,7 @@ SpotifySorterELO pomaga posortowć playlisty na Spotify po ulubionych utworach, 
 
 1. Skopiuj `.env.example` do `.env` i uzupełnij `SPOTIPY_CLIENT_ID`, `SPOTIPY_CLIENT_SECRET` oraz `SPOTIPY_CLIENT_URL` (Redirect URIs).
 2. `SCOPE_MASTER` w `.env` musi zawierać:
-   `playlist-read-private playlist-read-collaborative playlist-modify-public playlist-modify-private user-read-playback-state user-modify-playback-state`.
+   `playlist-read-private playlist-read-collaborative playlist-modify-public playlist-modify-private user-read-private user-read-playback-state user-modify-playback-state`.
 3. Po zmianie zakresu uprawnień usuń plik `data/oauth_cache` i zaloguj się ponownie przy następnym starcie (Spotify otworzy przeglądarkę).
 
 Ustawienia, historia porównań, kopie zapasowe i okładki są przechowywane lokalnie w katalogu `data/`. Plik `.env` nie jest częścią repozytorium.
@@ -43,7 +43,7 @@ Nad listą znajduje się checkbox **Wstępnie posortowana**:
 Na ekranie sortowania widzisz dwie karty utworów. Wybierz ten, który bardziej lubisz, przyciskiem **Wybieram** albo klawiszem `←` / `→`. Jeśli utwory są równie dobre, kliknij **Remis** albo naciśnij `↓`.
 
 - Po każdym wyborze kolejna para pojawia się automatycznie.
-- **Dobór par** oferuje cztery tryby: **Mini-turniej (domyślny)** porównuje mniejsze grupy utworów z najmniejszą liczbą gier, **Najmniej gier** dobiera pary na podstawie liczby gier i ratingu, **Losowy** wybiera pary przypadkowo, a **Zachowaj jedno** zostawia jeden utwór z poprzedniej pary i dobiera mu kolejnego przeciwnika.
+- **Dobór par** oferuje: **Mini-turniej (domyślny)** — wybiera mniejsze grupy utworów z najmniejszą liczbą gier i rozgrywa w nich pary według harmonogramu round-robin (metoda kołowa), żeby najpierw pokryć wszystkie unikalne pary; jeśli turniej ma więcej gier niż unikalnych par, gra dalej w tym samym składzie z powtórzeniami; **Nowe utwory** — wybiera jeden utwór z najmniejszą liczbą gier i losowego przeciwnika spośród pozostałych (nowy utwór może być porównywany wielokrotnie, dopóki ma najmniej gier); **Najmniej gier** — dobiera pary na podstawie liczby gier i ratingu; **Losowy** — wybiera pary przypadkowo; **Zachowaj jedno** — zostawia jeden utwór z poprzedniej pary i dobiera mu kolejnego przeciwnika. Dodatkowo dostępnych jest sześć trybów **Focus**: **Focus top**, **Focus bottom** i **Focus middle** preferują odpowiednio górę, dół lub środek rankingu (domyślnie 1/5 listy odpowiada za 80% ważonych wyborów, każdy utwór ma niezerową szansę). Każdy z nich ma dwa warianty: **oba z rozkładu** (oba utwory pary losowane z rozkładu) oraz **jeden + losowy** (jeden utwór z rozkładu, drugi losowo spośród pozostałych).
 - Pasek postępu pokazuje, ile utworów ma już minimalną liczbę porównań (domyślnie 5) do osiągnięcia sensownych wyników. Po osiągnięciu progu pojawia się status **Gotowe do sortowania** — nadal możesz porównywać dalej, aby doprecyzować wyniki.
 - Po lewej stronie znajduje się panel **Ranking ELO** z aktualną kolejnością, która zostanie zapisana na Spotify. Panel służy tylko do podglądu. Kolory oznaczają: zielony — zwycięzca ostatniego porównania, czerwony — przegrany, żółty — utwór bez porównań, neutralny — pozostałe.
 - W trybie **Wstępnie posortowana** ranking pokazuje też strzałkę zmiany względem pozycji startowej: zielona `↑` — awans, czerwona `↓` — spadek, neutralny `-` — bez zmian.
@@ -94,6 +94,6 @@ Przycisk **Reset oznaczeń…** czyści wyłącznie oznaczenia do usunięcia na 
 |---|---|
 | `←` / `→` | wybór lewego / prawego utworu |
 | `↓` | remis bieżącej pary |
-| `Spacja` | pauza odtwarzania |
+| `↑` | pauza odtwarzania |
 | `Shift` + `←` / `→` | odtwórz lewy / prawy utwór od 0:00 |
 | `Ctrl` + `←` / `→` | odtwórz lewy / prawy utwór od 1:00 |

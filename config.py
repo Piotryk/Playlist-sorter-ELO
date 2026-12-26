@@ -42,6 +42,7 @@ REQUIRED_SCOPES = (
     "playlist-read-collaborative",
     "playlist-modify-public",
     "playlist-modify-private",
+    "user-read-private",
     "user-read-playback-state",
     "user-modify-playback-state",
 )

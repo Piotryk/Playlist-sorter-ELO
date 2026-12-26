@@ -24,11 +24,10 @@ from sorter import SortSession
 from spotify_service import SpotifyService, translate_fetch_error
 from ui.sort_view import (
     BASE_BG,
-    DEFAULT_WINDOW_HEIGHT,
-    DEFAULT_WINDOW_WIDTH,
     MIN_WINDOW_HEIGHT,
     MIN_WINDOW_WIDTH,
     SortView,
+    fit_window_size,
 )
 from ui.playlist_chooser import (
     LoadingScreen,
@@ -94,7 +93,9 @@ class AppController:
     def _setup_window(self) -> None:
         self.root.title(tr("app.chooser_title"))
         self.root.configure(bg=BASE_BG)
-        width, height = DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT
+        width, height = fit_window_size(
+            self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        )
         x = max(0, (self.root.winfo_screenwidth() - width) // 2)
         y = max(0, (self.root.winfo_screenheight() - height) // 2 - 20)
         self.root.geometry(f"{width}x{height}+{x}+{y}")

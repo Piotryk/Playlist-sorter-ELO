@@ -33,7 +33,7 @@ class KeyboardShortcutTests(unittest.TestCase):
             "<Left>": ("vote", "left"),
             "<Right>": ("vote", "right"),
             "<Down>": ("vote", "draw"),
-            "<space>": ("pause",),
+            "<Up>": ("pause",),
             "<Shift-Left>": ("play", "left", 0),
             "<Control-Left>": ("play", "left", 60000),
             "<Shift-Right>": ("play", "right", 0),
@@ -41,6 +41,7 @@ class KeyboardShortcutTests(unittest.TestCase):
         }
 
         self.assertEqual(set(self.app.root.bindings), set(expected))
+        self.assertNotIn("<space>", self.app.root.bindings)
         for key, action in expected.items():
             with self.subTest(key=key):
                 self.actions.clear()

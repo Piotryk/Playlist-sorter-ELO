@@ -8,6 +8,7 @@ from elo import EloConfig
 from matcher import (
     MATCHMAKING_METHODS,
     MINI_TOURNAMENT_METHOD,
+    NEW_TRACKS_METHOD,
     MatchmakingMethod,
 )
 from models import PlaylistItem
@@ -160,6 +161,26 @@ class SorterTest(unittest.TestCase):
         self.assertEqual(session._matchmaking_state.tournament_games_played, 0)
         self.assertEqual(len(second_tournament), 2)
 
+    def test_mini_tournament_plays_unique_pairs_before_repeating(self):
+        keys = ["A", "B", "C", "D"]
+        self.sync(keys)
+
+        with patch("matcher.MINI_TOURNAMENT_TRACK_COUNT", 4), patch(
+            "matcher.MINI_TOURNAMENT_GAMES", 6
+        ):
+            session = self.make_session(
+                seed=1, matchmaking_method=MINI_TOURNAMENT_METHOD
+            )
+            pairs = []
+            for _ in range(6):
+                pairs.append(
+                    tuple(sorted((session.left.track_key, session.right.track_key)))
+                )
+                session.record_vote("draw")
+
+        self.assertEqual(len(pairs), 6)
+        self.assertEqual(len(set(pairs)), 6)
+
     def test_vote_updates_elo_and_selects_new_pair(self):
         self.sync(["A", "B", "C", "D", "E"])
         session = self.make_session()
@@ -288,6 +309,25 @@ class SorterTest(unittest.TestCase):
         self.assertEqual(session.progress.active_count, 4)
         self.assertEqual(session.progress.votes, votes_before)
         self.assertIn("NEW", {session.left.track_key, session.right.track_key})
+
+    def test_new_tracks_method_repeatedly_compares_track_with_fewest_games(self):
+        self.sync(["A", "B", "C"])
+        with self.repo.conn:
+            self.repo.conn.execute(
+                "UPDATE ratings SET games = 10 WHERE playlist_id = ?",
+                (self.playlist,),
+            )
+        self.sync(["A", "B", "C", "NEW"])
+        session = self.make_session(
+            seed=5, matchmaking_method=NEW_TRACKS_METHOD
+        )
+
+        for _ in range(5):
+            self.assertIn("NEW", {session.left.track_key, session.right.track_key})
+            session.record_vote("left")
+
+        new_rating = self.repo.get_track_rating(self.playlist, "NEW")
+        self.assertEqual(new_rating.games, 5)
 
     def test_removed_track_is_not_used_after_sync(self):
         self.sync(["A", "B", "C"])
