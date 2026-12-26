@@ -1,8 +1,8 @@
-# SpotifySorterELO
+# Spotify Sorter 
 
 [Polish version](README%20-%20pl.md)
 
-SpotifySorterELO helps you sort your Spotify playlist by preference by comparing tracks in pairs. You choose the track you like more, and the app updates local ELO ratings. When the order is ready, you can save it back to Spotify. Progress is stored locally, so you can close the app and come back to it later.
+Spotify Sorter helps you sort your Spotify playlist by preference by comparing tracks in pairs. You choose the track you like more, and the app updates local ELO ratings. When the order is ready, you can save it back to Spotify. Progress is stored locally, so you can close the app and come back to it later.
 
 ## Requirements
 

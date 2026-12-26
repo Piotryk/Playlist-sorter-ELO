@@ -1,8 +1,8 @@
-# SpotifySorterELO
+# Spotify Sorter
 
 [English version](README.md)
 
-SpotifySorterELO pomaga posortowć playlisty na Spotify po ulubionych utworach, porównując piosenki parami. Wybierasz utwór, który bardziej lubisz, a aplikacja aktualizuje lokalne ratingi ELO. Gdy kolejność topki jest gotowa, możesz zapisać ją z powrotem na Spotify. Postęp jest zapisywany lokalnie, więc możesz zamknąć apliakcję i wrócić do niej później.
+Spotify Sorter pomaga posortowć playlisty na Spotify po ulubionych utworach, porównując piosenki parami. Wybierasz utwór, który bardziej lubisz, a aplikacja aktualizuje lokalne ratingi ELO. Gdy kolejność topki jest gotowa, możesz zapisać ją z powrotem na Spotify. Postęp jest zapisywany lokalnie, więc możesz zamknąć apliakcję i wrócić do niej później.
 
 ## Wymagania
 
