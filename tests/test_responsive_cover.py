@@ -60,7 +60,7 @@ class ResponsiveCoverTest(unittest.TestCase):
 
     def test_responsive_cover_size_uses_card_space_and_chrome(self):
         heights = {
-            "remove_checkbox": 23,
+            "header_row": 25,
             "title": 62,
             "artist": 48,
             "meta": 21,

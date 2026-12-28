@@ -65,6 +65,7 @@ def _card():
         "remove_checkbox": _FakeWidget(),
         "button": _FakeWidget(),
         "play0": _FakeWidget(),
+        "play_quarter": _FakeWidget(),
         "play1": _FakeWidget(),
     }
 
@@ -192,6 +193,7 @@ class AvailabilityFlowTests(unittest.TestCase):
 
         card = app.cards["left"]
         self.assertEqual(card["play0"].cget("state"), "disabled")
+        self.assertEqual(card["play_quarter"].cget("state"), "disabled")
         self.assertEqual(card["play1"].cget("state"), "disabled")
         self.assertIn(
             "Utwór nie jest dostępny w Twoim rynku Spotify",
@@ -202,6 +204,7 @@ class AvailabilityFlowTests(unittest.TestCase):
         app.track_availability["T1"] = True
         SortView._render_card(app, "left", _track("T1"))
         self.assertEqual(card["play0"].cget("state"), "normal")
+        self.assertEqual(card["play_quarter"].cget("state"), "normal")
         self.assertEqual(card["play1"].cget("state"), "normal")
         self.assertEqual(card["meta"].cget("text"), "3:20")
         self.assertEqual(card["meta"].cget("fg"), MUTED)
@@ -227,10 +230,16 @@ class AvailabilityFlowTests(unittest.TestCase):
             app.cards["left"]["play0"].cget("state"), "disabled"
         )
         self.assertEqual(
+            app.cards["left"]["play_quarter"].cget("state"), "disabled"
+        )
+        self.assertEqual(
             app.cards["left"]["play1"].cget("state"), "disabled"
         )
         self.assertEqual(
             app.cards["right"]["play0"].cget("state"), "normal"
+        )
+        self.assertEqual(
+            app.cards["right"]["play_quarter"].cget("state"), "normal"
         )
         self.assertEqual(
             app.cards["right"]["play1"].cget("state"), "normal"

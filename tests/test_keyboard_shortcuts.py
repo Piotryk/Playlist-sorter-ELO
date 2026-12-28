@@ -26,6 +26,9 @@ class KeyboardShortcutTests(unittest.TestCase):
         self.app._play = lambda side, position: self.actions.append(
             ("play", side, position)
         )
+        self.app._play_quarter = lambda side: self.actions.append(
+            ("play_quarter", side)
+        )
         self.app._bind_events()
 
     def test_shortcuts_dispatch_to_the_expected_action(self):
@@ -36,8 +39,10 @@ class KeyboardShortcutTests(unittest.TestCase):
             "<Up>": ("pause",),
             "<Shift-Left>": ("play", "left", 0),
             "<Control-Left>": ("play", "left", 60000),
+            "<Alt-Left>": ("play_quarter", "left"),
             "<Shift-Right>": ("play", "right", 0),
             "<Control-Right>": ("play", "right", 60000),
+            "<Alt-Right>": ("play_quarter", "right"),
         }
 
         self.assertEqual(set(self.app.root.bindings), set(expected))

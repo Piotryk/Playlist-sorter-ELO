@@ -39,6 +39,14 @@ class TranslationCatalogTests(unittest.TestCase):
         self.assertIn(
             "Ctrl+→", tr("sort.play_minute", "pl", shortcut="Ctrl+→")
         )
+        self.assertEqual(
+            tr("sort.play_quarter", "en", shortcut="Alt+←"),
+            "▶  From ¼ (Alt+←)",
+        )
+        self.assertEqual(
+            tr("sort.play_quarter", "pl", shortcut="Alt+→"),
+            "▶  Od ¼ (Alt+→)",
+        )
 
     def test_language_setting_defaults_validates_and_persists(self):
         repo = Repository(":memory:")

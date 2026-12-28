@@ -71,6 +71,9 @@ WINDOW_SCREEN_MARGIN_X = 24
 WINDOW_SCREEN_MARGIN_Y = 100
 # Lewy panel rankingu (F6). U15: wezszy panel kosztem skracania tytulow.
 RANKING_CANVAS_WIDTH = 440
+# Minimalna szerokosc panelu przy minimalnym oknie (stale kolumny bez zmian).
+RANKING_MIN_CANVAS_WIDTH = 320
+RANKING_RESIZE_DELAY_MS = 60
 RANKING_ROW_HEIGHT = 28
 RANKING_COVER_SIZE = 16
 RANKING_PADDING_X = 10
@@ -144,6 +147,26 @@ CARD_ELO_BOTTOM_PAD = 3
 CARD_PLAY_ROW_TOP_PAD = 2
 
 
+def fit_ranking_width(window_width: int) -> int:
+    """Szerokosc panelu rankingu dopasowana do szerokosci okna (U15).
+
+    Przy domyslnym oknie (i szerszym) zostaje biezaca szerokosc domyslna;
+    przy zwezaniu okna panel zweza sie liniowo do minimum, zostawiajac wiecej
+    miejsca kartom i skracajac wczesniej tytuly w rankingu.
+    """
+    width = int(window_width)
+    if width <= MIN_WINDOW_WIDTH:
+        return RANKING_MIN_CANVAS_WIDTH
+    if width >= DEFAULT_WINDOW_WIDTH:
+        return RANKING_CANVAS_WIDTH
+    window_span = DEFAULT_WINDOW_WIDTH - MIN_WINDOW_WIDTH
+    ranking_span = RANKING_CANVAS_WIDTH - RANKING_MIN_CANVAS_WIDTH
+    if window_span <= 0:
+        return RANKING_CANVAS_WIDTH
+    offset = (width - MIN_WINDOW_WIDTH) * ranking_span / window_span
+    return RANKING_MIN_CANVAS_WIDTH + int(round(offset))
+
+
 def fit_cover_size(
     inner_width: int,
     inner_height: int,
@@ -192,6 +215,12 @@ def format_elo(rating: float) -> str:
     if rounded == 0:
         rounded = 0
     return str(rounded)
+
+
+def format_progress_percent(percent: float) -> str:
+    """Procent postepu w UI: zakres 0-100, zaokraglenie w dol."""
+    value = max(0.0, min(100.0, float(percent)))
+    return f"{int(value)}%"
 
 
 def format_reset_success(
@@ -341,10 +370,24 @@ def format_ranking_elo_parts(track) -> Tuple[str, str]:
     return format_elo(track.rating), f"({int(track.games)})"
 
 
+def ranking_text_max_width(canvas_width: int, presorted: bool = False) -> int:
+    """Szerokosc kolumny tytulu rankingu przy danej szerokosci panelu."""
+    text_x = RANKING_PRESORTED_TEXT_X if presorted else RANKING_TEXT_X
+    return max(
+        0,
+        int(canvas_width)
+        - text_x
+        - RANKING_ELO_WIDTH
+        - RANKING_ELO_GAP
+        - RANKING_PADDING_X,
+    )
+
+
 def ranking_elo_games_positions(
     elo_text: str,
     games_text: str,
     measure,
+    canvas_width: int = RANKING_CANVAS_WIDTH,
 ) -> Tuple[float, float, float, float]:
     """Stale pozycje ELO i licznika gier w wierszu rankingu.
 
@@ -352,9 +395,7 @@ def ranking_elo_games_positions(
     po stalym odstepie od niej (wyrownany do lewej), wiec zmiana liczby cyfr
     licznika nie przesuwa ELO ani odstepu miedzy nimi.
     """
-    games_left_x = (
-        RANKING_CANVAS_WIDTH - RANKING_PADDING_X - RANKING_GAMES_WIDTH
-    )
+    games_left_x = int(canvas_width) - RANKING_PADDING_X - RANKING_GAMES_WIDTH
     elo_right_x = games_left_x - RANKING_ELO_GAMES_GAP
     elo_left_x = elo_right_x - measure(elo_text)
     games_right_x = games_left_x + measure(games_text)
@@ -619,6 +660,7 @@ class SortView:
             master=self.root,
             value=matchmaking_label(current_matchmaking_method.key, self.language),
         )
+        self._matchmaking_click_interaction = False
         self._matchmaking_labels = [
             matchmaking_label(method.key, self.language)
             for method in matchmaking_methods
@@ -636,6 +678,9 @@ class SortView:
         self._poll_job: Optional[str] = None
         self._cover_resize_job: Optional[str] = None
         self._last_vote_ts = 0.0
+        self._ranking_canvas_width = RANKING_CANVAS_WIDTH
+        self._pending_ranking_width = RANKING_CANVAS_WIDTH
+        self._ranking_resize_job: Optional[str] = None
         self._playback_queue: "queue.Queue" = queue.Queue()
         self._playback_pending = 0
         self._playback_active = False
@@ -673,6 +718,7 @@ class SortView:
         self.playback_status_var = tk.StringVar(value="")
         self.publish_status_var = tk.StringVar(value="")
         self.reset_status_var = tk.StringVar(value="")
+        self.import_status_var = tk.StringVar(value="")
 
         self._title_font = tkfont.Font(root=self.root, font=FONT_TRACK)
         self._header_title_font = tkfont.Font(root=self.root, font=FONT_TITLE)
@@ -731,6 +777,10 @@ class SortView:
         if hasattr(self, "back_button"):
             self.back_button.configure(text=tr("sort.back", language))
             self.auto_open_checkbox.configure(text=tr("sort.auto_open", language))
+        if hasattr(self, "import_button"):
+            self.import_button.configure(
+                text=tr("sort.import_comparisons", language)
+            )
         self.matchmaking_label.configure(text=tr("sort.matchmaking", language))
         self.auto_pause_checkbox.configure(text=tr("sort.auto_pause", language))
         self.pause_button.configure(text=tr("sort.pause", language))
@@ -748,9 +798,15 @@ class SortView:
             card["play1"].configure(
                 text=tr("sort.play_minute", language, shortcut=f"Ctrl+{key_hint}")
             )
+            card["play_quarter"].configure(
+                text=tr(
+                    "sort.play_quarter", language, shortcut=f"Alt+{key_hint}"
+                )
+            )
         self.last_vote_var.set("")
         self.publish_status_var.set("")
         self.reset_status_var.set("")
+        self.import_status_var.set("")
         self._notice_source = None
         self._render_pair(self.session.left, self.session.right)
         self._render_ranking()
@@ -972,7 +1028,7 @@ class SortView:
             highlightbackground=CARD_BORDER,
             highlightthickness=1,
             padx=20,
-            pady=6,
+            pady=5,
         )
         inner = tk.Frame(frame, bg=CARD_BG)
         inner.pack(fill="both", expand=True)
@@ -981,14 +1037,18 @@ class SortView:
         # a przyciski zawsze na dole karty — niezaleznie od dlugosci tekstow.
         inner.grid_rowconfigure(6, weight=1)
 
+        header_row = tk.Frame(inner, bg=CARD_BG)
+        header_row.grid(row=0, column=0, sticky="ew", pady=(0, 0))
+        key_hint = "←" if side == "left" else "→"
+
         remove_var = tk.BooleanVar(value=False)
         remove_checkbox = ttk.Checkbutton(
-            inner,
+            header_row,
             text=tr("sort.removal", self.language),
             variable=remove_var,
             style="Removal.TCheckbutton",
         )
-        remove_checkbox.grid(row=0, column=0, sticky="e", pady=(0, 0))
+        remove_checkbox.pack(side="right")
 
         cover = tk.Label(inner, bg=CARD_BG, bd=0)
         cover.grid(row=1, column=0, pady=(0, 0))
@@ -1015,7 +1075,7 @@ class SortView:
             fg=MUTED,
             bg=CARD_BG,
             justify="center",
-            height=2,
+            height=1,
             width=38,
             wrap="word",
             pady=1,
@@ -1043,14 +1103,13 @@ class SortView:
         )
         elo.grid(row=5, column=0, pady=(0, CARD_ELO_BOTTOM_PAD))
 
-        key_hint = "←" if side == "left" else "→"
         button = ttk.Button(
             inner,
             text=tr("sort.vote", self.language),
             style="Vote.TButton",
             command=lambda: self._vote(side),
         )
-        button.grid(row=7, column=0, pady=(0, 0))
+        button.grid(row=7, column=0, pady=(5, 5))
 
         play_row = tk.Frame(inner, bg=CARD_BG)
         play_row.grid(row=8, column=0, pady=(CARD_PLAY_ROW_TOP_PAD, 0))
@@ -1069,12 +1128,23 @@ class SortView:
             style="Play.TButton",
             command=lambda: self._play(side, 60000),
         )
-        play1.pack(side="left")
+        play1.pack(side="left", padx=(0, 6))
+
+        play_quarter = ttk.Button(
+            play_row,
+            text=tr(
+                "sort.play_quarter", self.language, shortcut=f"Alt+{key_hint}"
+            ),
+            style="Play.TButton",
+            command=lambda: self._play_quarter(side),
+        )
+        play_quarter.pack(side="left")
 
         return {
             "frame": frame,
             "inner": inner,
             "remove_var": remove_var,
+            "header_row": header_row,
             "remove_checkbox": remove_checkbox,
             "cover": cover,
             "title": title,
@@ -1084,16 +1154,27 @@ class SortView:
             "button": button,
             "play_row": play_row,
             "play0": play0,
+            "play_quarter": play_quarter,
             "play1": play1,
         }
 
     def _build_layout(self) -> None:
         self.container = tk.Frame(self.root, bg=BASE_BG)
         self.container.pack(fill="both", expand=True)
-        header = tk.Frame(self.container, bg=BASE_BG)
-        header.pack(side="top", fill="x", padx=28, pady=(16, 6))
+        layout = tk.Frame(self.container, bg=BASE_BG)
+        layout.pack(fill="both", expand=True)
+        # Naglowek i glowna tresc dziela te same dwie kolumny grida, wiec
+        # pionowy podzial nad rankingiem wypada dokladnie nad granica rankingu
+        # i kart porownania (rowniez przy responsywnym zwezaniu rankingu).
+        layout.grid_columnconfigure(0, weight=0)
+        layout.grid_columnconfigure(1, weight=1)
+        layout.grid_rowconfigure(2, weight=1)
 
-        header_left = tk.Frame(header, bg=BASE_BG)
+        # Lewa czesc naglowka (nad rankingiem): nazwa playlisty, ID i liczniki.
+        header_left = tk.Frame(layout, bg=BASE_BG)
+        header_left.grid(
+            row=0, column=0, sticky="nsew", padx=(16, 12), pady=(16, 6)
+        )
         self._header_title_text: Optional[str] = None
         self.title_label = CopyableText(
             header_left,
@@ -1102,12 +1183,12 @@ class SortView:
             fg=TEXT,
             bg=BASE_BG,
             height=1,
-            width=48,
+            width=1,
             wrap="none",
             justify="left",
             takefocus=1,
         )
-        self.title_label.pack(side="top", anchor="w")
+        self.title_label.pack(side="top", fill="x", anchor="w")
         CopyableText(
             header_left,
             textvariable=self.header_stats_var,
@@ -1115,39 +1196,32 @@ class SortView:
             fg=MUTED,
             bg=BASE_BG,
             height=1,
-            width=90,
+            width=1,
             wrap="none",
             takefocus=1,
-        ).pack(side="top", anchor="w", pady=(2, 0))
+        ).pack(side="top", fill="x", anchor="w", pady=(2, 0))
         header_left.bind("<Configure>", self._on_header_left_configure)
 
-        header_right = tk.Frame(header, bg=BASE_BG)
-        header_right.pack(side="right", anchor="ne")
-        self.playback_status_label = CopyableText(
-            header_right,
-            textvariable=self.playback_status_var,
-            font=FONT_SMALL,
-            fg=MUTED,
-            bg=BASE_BG,
-            height=1,
-            width=58,
-            wrap="none",
-            justify="right",
-            takefocus=1,
+        # Prawa czesc naglowka (nad kartami): akcje + jezyk, pod nimi dobor
+        # par + auto-pauza/pauza, a pod spodem status odtwarzania.
+        header_right = tk.Frame(layout, bg=BASE_BG)
+        header_right.grid(
+            row=0, column=1, sticky="nsew", padx=(0, 24), pady=(16, 6)
         )
-        self.playback_status_label.pack(side="top", anchor="e")
-        pause_controls = tk.Frame(header_right, bg=BASE_BG)
-        pause_controls.pack(side="top", anchor="e", pady=(4, 0))
+        header_top = tk.Frame(header_right, bg=BASE_BG)
+        header_top.pack(side="top", fill="x")
+        header_actions = tk.Frame(header_top, bg=BASE_BG)
+        header_actions.pack(side="left", anchor="w")
         if self._on_back_callback is not None:
             self.back_button = ttk.Button(
-                pause_controls,
+                header_actions,
                 text=tr("sort.back", self.language),
                 style="Back.TButton",
                 command=self._request_back,
             )
             self.back_button.pack(side="left", padx=(0, 10))
             self.auto_open_checkbox = tk.Checkbutton(
-                pause_controls,
+                header_actions,
                 text=tr("sort.auto_open", self.language),
                 variable=self.auto_open_var,
                 command=self._save_auto_open_preference,
@@ -1162,8 +1236,24 @@ class SortView:
                 padx=4,
             )
             self.auto_open_checkbox.pack(side="left", padx=(0, 10))
+        self.import_button = ttk.Button(
+            header_actions,
+            text=tr("sort.import_comparisons", self.language),
+            style="Back.TButton",
+            command=self._import_comparisons,
+        )
+        self.import_button.pack(side="left")
+        self.language_toggle = LanguageToggle(
+            header_top, self.language, self._language_selected
+        )
+        self.language_toggle.pack(side="right", anchor="ne", padx=(10, 0))
+
+        header_controls = tk.Frame(header_right, bg=BASE_BG)
+        header_controls.pack(side="top", fill="x", pady=(6, 0))
+        matchmaking_row = tk.Frame(header_controls, bg=BASE_BG)
+        matchmaking_row.pack(side="left", anchor="w")
         self.matchmaking_label = tk.Label(
-            pause_controls,
+            matchmaking_row,
             text=tr("sort.matchmaking", self.language),
             font=FONT_SMALL,
             fg=MUTED,
@@ -1171,16 +1261,24 @@ class SortView:
         )
         self.matchmaking_label.pack(side="left", padx=(0, 4))
         self.matchmaking_selector = ttk.Combobox(
-            pause_controls,
+            matchmaking_row,
             textvariable=self.matchmaking_var,
             values=self._matchmaking_labels,
             state="readonly",
             width=31,
         )
-        self.matchmaking_selector.pack(side="left", padx=(0, 10))
+        self.matchmaking_selector.pack(side="left")
         self.matchmaking_selector.bind(
             "<<ComboboxSelected>>", self._on_matchmaking_selected
         )
+        self.matchmaking_selector.bind(
+            "<Button-1>", self._on_matchmaking_clicked, add="+"
+        )
+        self.matchmaking_selector.bind(
+            "<FocusIn>", self._on_matchmaking_focus_in, add="+"
+        )
+        pause_controls = tk.Frame(header_controls, bg=BASE_BG)
+        pause_controls.pack(side="right", anchor="e")
         self.auto_pause_checkbox = tk.Checkbutton(
             pause_controls,
             text=tr("sort.auto_pause", self.language),
@@ -1204,29 +1302,36 @@ class SortView:
             command=self._pause,
         )
         self.pause_button.pack(side="left")
-        self.language_toggle = LanguageToggle(
-            pause_controls, self.language, self._language_selected
+        self.playback_status_label = CopyableText(
+            header_right,
+            textvariable=self.playback_status_var,
+            font=FONT_SMALL,
+            fg=MUTED,
+            bg=BASE_BG,
+            height=1,
+            width=58,
+            wrap="none",
+            justify="right",
+            takefocus=1,
         )
-        self.language_toggle.pack(side="left", padx=(10, 0))
-        # Prawa strona pakowana pierwsza, zeby przyciski nigdy nie byly ucinane;
-        # lewa strona (z elipsa tytulu) dostaje pozostala szerokosc.
-        header_left.pack(side="left", fill="x", expand=True, padx=(0, 16))
+        self.playback_status_label.pack(side="top", anchor="e", pady=(4, 0))
 
-        body = tk.Frame(self.container, bg=BASE_BG)
-        body.pack(side="top", fill="both", expand=True)
-        body.grid_columnconfigure(0, weight=0)
-        body.grid_columnconfigure(1, weight=1)
-        body.grid_rowconfigure(0, weight=1)
+        separator = tk.Frame(layout, bg=CARD_BORDER, height=1)
+        separator.grid(
+            row=1, column=0, columnspan=2, sticky="ew", padx=(16, 24)
+        )
 
         # Lewa kolumna: ranking na calej wysokosci, pod naglowkiem.
-        self.ranking_panel = self._make_ranking_panel(body)
+        self.ranking_panel = self._make_ranking_panel(layout)
         self.ranking_panel.grid(
-            row=0, column=0, sticky="nsew", padx=(16, 12), pady=(8, 12)
+            row=2, column=0, sticky="nsew", padx=(16, 12), pady=(8, 12)
         )
 
         # Prawa kolumna: karty porownania na gorze, sterowanie pod nimi.
-        right = tk.Frame(body, bg=BASE_BG)
-        right.grid(row=0, column=1, sticky="nsew", padx=(0, 24), pady=(8, 12))
+        right = tk.Frame(layout, bg=BASE_BG)
+        right.grid(
+            row=2, column=1, sticky="nsew", padx=(0, 24), pady=(8, 12)
+        )
 
         # Sterowanie pakujemy jako pierwsze (side="bottom"), zeby karty dostaly
         # cala reszte miejsca.
@@ -1254,6 +1359,49 @@ class SortView:
         self.draw_button.pack(pady=(12, 0))
         self.cards["right"] = self._make_card(comparison, "right")
         self.cards["right"]["frame"].grid(row=0, column=2, sticky="nsew")
+        self.container.bind("<Configure>", self._on_container_configure)
+
+    def _on_container_configure(self, event) -> None:
+        if getattr(self, "_shutdown", False):
+            return
+        width = fit_ranking_width(int(event.width))
+        current = self._ranking_width()
+        if width == self._pending_ranking_width and width == current:
+            return
+        self._pending_ranking_width = width
+        if width == current:
+            return
+        self._schedule_ranking_resize()
+
+    def _schedule_ranking_resize(self) -> None:
+        if getattr(self, "_shutdown", False) or self._ranking_resize_job is not None:
+            return
+        try:
+            self._ranking_resize_job = self.root.after(
+                RANKING_RESIZE_DELAY_MS, self._apply_responsive_ranking_width
+            )
+        except tk.TclError:
+            self._ranking_resize_job = None
+
+    def _apply_responsive_ranking_width(self) -> None:
+        self._ranking_resize_job = None
+        if getattr(self, "_shutdown", False):
+            return
+        width = int(
+            getattr(self, "_pending_ranking_width", self._ranking_width())
+        )
+        if width == self._ranking_width():
+            return
+        self._ranking_canvas_width = width
+        try:
+            self.ranking_canvas.configure(width=width)
+            self.ranking_header_canvas.configure(width=width)
+        except tk.TclError:
+            return
+        self._render_ranking()
+
+    def _ranking_width(self) -> int:
+        return int(getattr(self, "_ranking_canvas_width", RANKING_CANVAS_WIDTH))
 
     def _on_header_left_configure(self, event) -> None:
         width = max(80, int(event.width) - 2)
@@ -1392,11 +1540,21 @@ class SortView:
             bg=PANEL_BG,
         )
         reset_notice.frame.grid(row=0, column=0, sticky="nsew")
+        import_notice = FixedLinesLabel(
+            notice,
+            variable=self.import_status_var,
+            font=self._small_font,
+            max_lines=NOTICE_LINES,
+            bg=PANEL_BG,
+        )
+        import_notice.frame.grid(row=0, column=0, sticky="nsew")
         self.publish_status_label = publish_notice.label
         self.reset_status_label = reset_notice.label
+        self.import_status_label = import_notice.label
         self._notice_frames = {
             "publish": publish_notice.frame,
             "reset": reset_notice.frame,
+            "import": import_notice.frame,
         }
         self._refresh_notice()
 
@@ -1438,7 +1596,7 @@ class SortView:
             bg=PANEL_BG,
             highlightthickness=0,
             bd=0,
-            width=RANKING_CANVAS_WIDTH,
+            width=self._ranking_width(),
             height=RANKING_HEADER_HEIGHT,
         )
         header_canvas.pack(fill="x")
@@ -1449,7 +1607,7 @@ class SortView:
             bg=PANEL_BG,
             highlightthickness=0,
             bd=0,
-            width=RANKING_CANVAS_WIDTH,
+            width=self._ranking_width(),
             height=200,
             yscrollincrement=RANKING_ROW_HEIGHT,
         )
@@ -1490,7 +1648,7 @@ class SortView:
         view_height = max(1, int(view_height))
         content = int(self._ranking_content_height)
         canvas.configure(
-            scrollregion=(0, 0, RANKING_CANVAS_WIDTH, max(content, view_height))
+            scrollregion=(0, 0, self._ranking_width(), max(content, view_height))
         )
         if content <= view_height:
             canvas.yview_moveto(0.0)
@@ -1603,6 +1761,7 @@ class SortView:
 
     def _render_ranking(self) -> None:
         canvas = self.ranking_canvas
+        canvas_width = self._ranking_width()
         try:
             old_view = float(canvas.yview()[0])
         except tk.TclError:
@@ -1624,7 +1783,7 @@ class SortView:
 
         if not rows:
             canvas.create_text(
-                RANKING_CANVAS_WIDTH // 2,
+                canvas_width // 2,
                 26,
                 text=tr("ranking.empty", self.language),
                 font=self._ranking_font,
@@ -1651,9 +1810,7 @@ class SortView:
             RANKING_PRESORTED_COVER_X if presorted else RANKING_DEFAULT_COVER_X
         )
         text_x = RANKING_PRESORTED_TEXT_X if presorted else RANKING_TEXT_X
-        text_max_width = (
-            RANKING_PRESORTED_TEXT_MAX_WIDTH if presorted else RANKING_TEXT_MAX_WIDTH
-        )
+        text_max_width = ranking_text_max_width(canvas_width, presorted)
 
         for index, track in enumerate(rows):
             position = index + 1
@@ -1663,7 +1820,7 @@ class SortView:
                 canvas.create_rectangle(
                     0,
                     y,
-                    RANKING_CANVAS_WIDTH,
+                    canvas_width,
                     y + RANKING_ROW_HEIGHT,
                     fill=RANKING_ROW_BG,
                     outline="",
@@ -1767,6 +1924,7 @@ class SortView:
                 elo_text,
                 games_text,
                 self._ranking_elo_font.measure,
+                canvas_width=canvas_width,
             )
             label_right_x = text_x + self._ranking_font.measure(fitted_label)
             self._ranking_copy_rows.append(
@@ -1871,6 +2029,7 @@ class SortView:
 
     def _draw_ranking_selection(self) -> None:
         canvas = self.ranking_canvas
+        canvas_width = self._ranking_width()
         canvas.delete("ranking_selection")
         start = self._ranking_selection_start
         end = self._ranking_selection_end
@@ -1888,7 +2047,7 @@ class SortView:
             rectangle = canvas.create_rectangle(
                 text_x - 3,
                 y + 1,
-                RANKING_CANVAS_WIDTH - 2,
+                canvas_width - 2,
                 y + RANKING_ROW_HEIGHT - 1,
                 fill="#365d44",
                 stipple="gray50",
@@ -1914,6 +2073,7 @@ class SortView:
     def _render_ranking_headers(self, presorted: bool) -> None:
         canvas = self.ranking_header_canvas
         canvas.delete("all")
+        canvas_width = self._ranking_width()
         text_x = RANKING_PRESORTED_TEXT_X if presorted else RANKING_TEXT_X
         center_y = RANKING_HEADER_HEIGHT // 2
         canvas.create_text(
@@ -1935,7 +2095,7 @@ class SortView:
             tags=("ranking_header", "ranking_track_header"),
         )
         canvas.create_text(
-            RANKING_CANVAS_WIDTH - RANKING_PADDING_X,
+            canvas_width - RANKING_PADDING_X,
             center_y,
             anchor="e",
             text=tr("ranking.elo_games", self.language),
@@ -1975,6 +2135,14 @@ class SortView:
             "<Control-Right>",
             lambda _event: self._run_shortcut(self._play, "right", 60000),
         )
+        self.root.bind(
+            "<Alt-Left>",
+            lambda _event: self._run_shortcut(self._play_quarter, "left"),
+        )
+        self.root.bind(
+            "<Alt-Right>",
+            lambda _event: self._run_shortcut(self._play_quarter, "right"),
+        )
 
     @staticmethod
     def _run_shortcut(action, *args) -> str:
@@ -2004,7 +2172,7 @@ class SortView:
             return self.img_size
         inner = card.get("inner")
         fixed_keys = (
-            "remove_checkbox",
+            "header_row",
             "title",
             "artist",
             "meta",
@@ -2304,6 +2472,19 @@ class SortView:
             self._set_playback_status("", MUTED)
             self._playback_status_spec = None
 
+    @staticmethod
+    def _quarter_position_ms(track) -> int:
+        duration_ms = getattr(track, "duration_ms", 0)
+        if duration_ms is None or duration_ms <= 0:
+            return 0
+        return int(duration_ms) // 4
+
+    def _play_quarter(self, side: str) -> None:
+        track = self.session.left if side == "left" else self.session.right
+        if track is None:
+            return
+        self._play(side, self._quarter_position_ms(track))
+
     def _play(self, side: str, position_ms: int) -> None:
         if self._publishing:
             return
@@ -2384,6 +2565,12 @@ class SortView:
             except tk.TclError:
                 pass
             self._cover_resize_job = None
+        if getattr(self, "_ranking_resize_job", None) is not None:
+            try:
+                self.root.after_cancel(self._ranking_resize_job)
+            except tk.TclError:
+                pass
+            self._ranking_resize_job = None
         if self._poll_job is not None:
             try:
                 self.root.after_cancel(self._poll_job)
@@ -2399,6 +2586,8 @@ class SortView:
             "<Control-Left>",
             "<Shift-Right>",
             "<Control-Right>",
+            "<Alt-Left>",
+            "<Alt-Right>",
         ):
             try:
                 self.root.unbind(sequence)
@@ -2512,13 +2701,23 @@ class SortView:
 
     # -- publikacja --------------------------------------------------------
 
+    def _fallback_notice_source(self) -> Optional[str]:
+        for source, variable in (
+            ("publish", self.publish_status_var),
+            ("reset", self.reset_status_var),
+            ("import", self.import_status_var),
+        ):
+            if variable.get():
+                return source
+        return None
+
     def _set_publish_status(self, text: str, color: str = MUTED) -> None:
         self.publish_status_var.set(text)
         self.publish_status_label.configure(fg=color)
         if text:
             self._notice_source = "publish"
         elif self._notice_source == "publish":
-            self._notice_source = "reset" if self.reset_status_var.get() else None
+            self._notice_source = self._fallback_notice_source()
         self._refresh_notice()
 
     def _set_reset_status(self, text: str, color: str = MUTED) -> None:
@@ -2527,13 +2726,22 @@ class SortView:
         if text:
             self._notice_source = "reset"
         elif self._notice_source == "reset":
-            self._notice_source = "publish" if self.publish_status_var.get() else None
+            self._notice_source = self._fallback_notice_source()
+        self._refresh_notice()
+
+    def _set_import_status(self, text: str, color: str = MUTED) -> None:
+        self.import_status_var.set(text)
+        self.import_status_label.configure(fg=color)
+        if text:
+            self._notice_source = "import"
+        elif self._notice_source == "import":
+            self._notice_source = self._fallback_notice_source()
         self._refresh_notice()
 
     def _refresh_notice(self) -> None:
-        """Pokazuje w wspolnym obszarze komunikat publikacji albo resetu."""
+        """Pokazuje w wspolnym obszarze komunikat publikacji, resetu albo importu."""
         source = self._notice_source
-        if source not in ("publish", "reset"):
+        if source not in ("publish", "reset", "import"):
             source = "publish"
         self._notice_frames[source].lift()
 
@@ -2595,6 +2803,58 @@ class SortView:
             ),
             ACCENT,
         )
+
+    def _import_comparisons(self) -> None:
+        if self._publishing:
+            return
+        confirmed = ask_ok_cancel(
+            self.root,
+            tr("dialog.import_title", self.language),
+            tr("dialog.import_question", self.language),
+            self.language,
+        )
+        if not confirmed:
+            return
+        try:
+            result = self.session.import_comparisons(backup_dir=self.backup_dir)
+        except Exception as exc:
+            self._set_import_status(
+                tr("status.import_error", self.language, detail=exc), WARN
+            )
+            return
+
+        counts = {
+            "imported": int(getattr(result, "imported", 0)),
+            "already": int(getattr(result, "already_imported", 0)),
+            "unmatched": int(getattr(result, "skipped_unmatched", 0)),
+            "same": int(getattr(result, "skipped_self", 0)),
+        }
+        if counts["imported"] > 0:
+            if self.auto_pause_var.get() and self._playback_active:
+                self._request_pause(silent=True)
+            self._publish_waiting_for_vote = False
+            self._ranking_highlights = {}
+            self.last_vote_var.set("")
+            self._render_pair(self.session.left, self.session.right)
+            self._render_ranking()
+            self._update_controls()
+            self._set_publish_status("", MUTED)
+            self._set_reset_status("", MUTED)
+            backup_path = getattr(result, "backup_path", None)
+            self._set_import_status(
+                tr(
+                    "status.import_success",
+                    self.language,
+                    sources=int(getattr(result, "imported_sources", 0)),
+                    backup=str(backup_path) if backup_path else "—",
+                    **counts,
+                ),
+                ACCENT,
+            )
+        else:
+            self._set_import_status(
+                tr("status.import_none", self.language, **counts), MUTED
+            )
 
     def _reset_removal_marks(self) -> None:
         if self._publishing:
@@ -2667,6 +2927,9 @@ class SortView:
                 and not self._is_track_unavailable(track)
             )
             card["play0"].configure(state="normal" if playable else "disabled")
+            card["play_quarter"].configure(
+                state="normal" if playable else "disabled"
+            )
             can_seek_1m = (
                 playable
                 and track is not None
@@ -2679,6 +2942,8 @@ class SortView:
         self.reset_removal_button.configure(
             state="disabled" if locked else "normal"
         )
+        if hasattr(self, "import_button"):
+            self.import_button.configure(state="disabled" if locked else "normal")
         has_pair = self.session.left is not None and self.session.right is not None
         self.draw_button.configure(
             state="normal" if (not locked and has_pair) else "disabled"
@@ -2912,6 +3177,7 @@ class SortView:
                 state="disabled",
             )
             card["play0"].configure(state="disabled")
+            card["play_quarter"].configure(state="disabled")
             card["play1"].configure(state="disabled")
             self._load_cover(side, None)
             return
@@ -2944,6 +3210,13 @@ class SortView:
         card["play0"].configure(
             text=tr("sort.play_start", self.language, shortcut=f"Shift+{key_hint}")
         )
+        card["play_quarter"].configure(
+            text=tr(
+                "sort.play_quarter",
+                self.language,
+                shortcut=f"Alt+{key_hint}",
+            )
+        )
         card["play1"].configure(
             text=tr("sort.play_minute", self.language, shortcut=f"Ctrl+{key_hint}")
         )
@@ -2954,14 +3227,54 @@ class SortView:
             and not unavailable
         )
         card["play0"].configure(state="normal" if playable else "disabled")
+        card["play_quarter"].configure(
+            state="normal" if playable else "disabled"
+        )
         can_seek_1m = track.duration_ms <= 0 or track.duration_ms >= 75000
         card["play1"].configure(
             state="normal" if (playable and can_seek_1m) else "disabled"
         )
         self._load_cover(side, track)
 
+    def _on_matchmaking_clicked(self, _event=None) -> None:
+        self._matchmaking_click_interaction = True
+
+    def _on_matchmaking_focus_in(self, _event=None) -> None:
+        if not getattr(self, "_matchmaking_click_interaction", False):
+            return
+        root = getattr(self, "root", None)
+        if root is not None and hasattr(root, "after_idle"):
+            try:
+                root.after_idle(self._return_focus_from_matchmaking_if_closed)
+                return
+            except tk.TclError:
+                pass
+        self._return_focus_from_matchmaking_if_closed()
+
+    def _return_focus_from_matchmaking_if_closed(self) -> None:
+        if not getattr(self, "_matchmaking_click_interaction", False):
+            return
+        selector = getattr(self, "matchmaking_selector", None)
+        root = getattr(self, "root", None)
+        if selector is None or root is None:
+            return
+        try:
+            if selector.instate(["pressed"]):
+                return
+        except (AttributeError, tk.TclError):
+            pass
+        try:
+            focused = str(root.tk.call("focus"))
+        except (AttributeError, tk.TclError):
+            return
+        selector_path = getattr(selector, "_w", None)
+        if selector_path is None or focused != str(selector_path):
+            return
+        self._return_focus_from_matchmaking()
+
     def _return_focus_from_matchmaking(self) -> None:
         """Zamyka popup dropdownu, czyści zaznaczenie i przenosi fokus na ranking."""
+        self._matchmaking_click_interaction = False
         selector = getattr(self, "matchmaking_selector", None)
 
         def clear_selector_selection() -> None:
@@ -3105,7 +3418,7 @@ class SortView:
         percent = max(0.0, min(100.0, float(progress.percent)))
 
         self.progress_var.set(percent)
-        self.percent_var.set(f"{percent:.0f}%")
+        self.percent_var.set(format_progress_percent(percent))
         self.progress_text_var.set(
             tr(
                 "progress.summary",

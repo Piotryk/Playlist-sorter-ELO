@@ -25,9 +25,15 @@ class FakeService:
     def __init__(self, items_by_playlist):
         self.items_by_playlist = items_by_playlist
         self.calls = []
+        self.fetch_kwargs = []
 
-    def fetch_playlist(self, playlist_id, on_progress=None):
+    def fetch_playlist(
+        self, playlist_id, on_progress=None, match_duplicates_by_name=True
+    ):
         self.calls.append(playlist_id)
+        self.fetch_kwargs.append(
+            {"match_duplicates_by_name": match_duplicates_by_name}
+        )
         if on_progress is not None:
             on_progress(0, len(self.items_by_playlist[playlist_id]))
             on_progress(len(self.items_by_playlist[playlist_id]), len(self.items_by_playlist[playlist_id]))
@@ -165,6 +171,80 @@ class PlaylistLoaderTest(unittest.TestCase):
         self.assertEqual(ratings["B"], b_before)
         self.assertEqual(ratings["NEW"], 1500.0)
         self.assertEqual(self.repo.get_playlist_rating_mode("PL"), "presorted")
+
+
+    def test_group_duplicates_flag_is_forwarded_to_service(self):
+        load_playlist(self.repo, self.service, "PL", False)
+        self.assertEqual(
+            self.service.fetch_kwargs[-1],
+            {"match_duplicates_by_name": True},
+        )
+        load_playlist(
+            self.repo,
+            self.service,
+            "PL",
+            False,
+            group_duplicates_by_name=False,
+        )
+        self.assertEqual(
+            self.service.fetch_kwargs[-1],
+            {"match_duplicates_by_name": False},
+        )
+
+    def test_remove_missing_flag_deletes_missing_track_and_keeps_remaining_rating(self):
+        from elo import EloConfig, update_ratings
+
+        load_playlist(self.repo, self.service, "PL", False)
+        cfg = EloConfig()
+        left = self.repo.get_track_rating("PL", "A")
+        right = self.repo.get_track_rating("PL", "B")
+        update = update_ratings(
+            left.rating, left.games, right.rating, right.games, True, cfg
+        )
+        self.repo.record_vote(
+            "PL", "A", "B", "A", left.rating, right.rating, update
+        )
+        b_before = self.repo.get_track_rating("PL", "B")
+        self.service.items_by_playlist["PL"] = [
+            make_item(0, "B"),
+            make_item(1, "C"),
+            make_item(2, "D"),
+        ]
+
+        _, seeded = load_playlist(
+            self.repo, self.service, "PL", True, remove_missing=True
+        )
+
+        self.assertFalse(seeded)
+        self.assertIsNone(self.repo.get_track_rating("PL", "A"))
+        self.assertEqual(self.repo.get_comparison_count("PL"), 0)
+        b_after = self.repo.get_track_rating("PL", "B")
+        self.assertEqual(b_after.rating, b_before.rating)
+        self.assertEqual(b_after.games, b_before.games)
+
+    def test_remove_missing_default_soft_deactivates_missing_track(self):
+        from elo import EloConfig, update_ratings
+
+        load_playlist(self.repo, self.service, "PL", False)
+        left = self.repo.get_track_rating("PL", "A")
+        right = self.repo.get_track_rating("PL", "B")
+        update = update_ratings(
+            left.rating, left.games, right.rating, right.games, True, EloConfig()
+        )
+        self.repo.record_vote(
+            "PL", "A", "B", "A", left.rating, right.rating, update
+        )
+        self.service.items_by_playlist["PL"] = [
+            make_item(0, "B"),
+            make_item(1, "C"),
+            make_item(2, "D"),
+        ]
+
+        load_playlist(self.repo, self.service, "PL", False)
+
+        missing = self.repo.get_track_rating("PL", "A")
+        self.assertIsNotNone(missing)
+        self.assertFalse(missing.active)
 
 
 class TrackAvailabilityMapTest(unittest.TestCase):

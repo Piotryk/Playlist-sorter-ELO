@@ -158,7 +158,7 @@ class PlaylistChooser(tk.Frame):
         playlists: List[PlaylistSummary],
         last_playlist_id: Optional[str],
         cover_cache: Optional[CoverCache],
-        on_select: Callable[[str, bool], None],
+        on_select: Callable[[str, bool, bool, bool], None],
         on_refresh: Optional[Callable[[], None]] = None,
         image_cache: Optional[Dict[str, ImageTk.PhotoImage]] = None,
         notice: Optional[str] = None,
@@ -166,6 +166,10 @@ class PlaylistChooser(tk.Frame):
         on_presorted_change: Optional[Callable[[bool], None]] = None,
         language: str = "en",
         on_language_change: Optional[Callable[[str], None]] = None,
+        group_duplicates_by_name: bool = True,
+        on_group_duplicates_change: Optional[Callable[[bool], None]] = None,
+        remove_missing: bool = False,
+        on_remove_missing_change: Optional[Callable[[bool], None]] = None,
     ):
         super().__init__(parent, bg=BASE_BG)
         configure_chooser_styles(self.winfo_toplevel())
@@ -175,6 +179,8 @@ class PlaylistChooser(tk.Frame):
         self._on_select = on_select
         self._on_refresh = on_refresh
         self._on_presorted_change = on_presorted_change
+        self._on_group_duplicates_change = on_group_duplicates_change
+        self._on_remove_missing_change = on_remove_missing_change
         self.language = normalize_language(language)
         self._on_language_change = on_language_change
         self._images: Dict[str, ImageTk.PhotoImage] = (
@@ -191,6 +197,12 @@ class PlaylistChooser(tk.Frame):
         self._name_wrap_px = -1
         self._placeholder = self._make_placeholder()
         self.presorted_var = tk.BooleanVar(master=self, value=bool(presorted))
+        self.group_duplicates_var = tk.BooleanVar(
+            master=self, value=bool(group_duplicates_by_name)
+        )
+        self.remove_missing_var = tk.BooleanVar(
+            master=self, value=bool(remove_missing)
+        )
         self._name_font = tkfont.Font(
             root=self.winfo_toplevel(), font=NAME_FONT
         )
@@ -226,6 +238,10 @@ class PlaylistChooser(tk.Frame):
             anchor="w",
         )
         self.subtitle_label.pack(side="top", anchor="w", pady=(2, 0))
+        self.language_toggle = LanguageToggle(
+            header, self.language, self._language_selected
+        )
+        self.language_toggle.pack(side="right", anchor="ne", padx=(10, 8))
         if self._on_refresh is not None:
             self.refresh_button = ttk.Button(
                 header,
@@ -234,38 +250,34 @@ class PlaylistChooser(tk.Frame):
                 command=self._on_refresh,
             )
             self.refresh_button.pack(side="right", anchor="ne")
-        self.language_toggle = LanguageToggle(
-            header, self.language, self._language_selected
-        )
-        self.language_toggle.pack(side="right", anchor="ne", padx=(0, 8))
 
         options = tk.Frame(self, bg=BASE_BG)
         options.pack(side="top", fill="x", padx=28, pady=(6, 4))
-        self.presorted_checkbox = tk.Checkbutton(
+        self.presorted_checkbox, self.presorted_hint = self._add_option_row(
             options,
-            text=tr("chooser.presorted", self.language),
-            variable=self.presorted_var,
-            command=self._on_presorted_toggled,
-            font=("Segoe UI", 10, "bold"),
-            fg=TEXT,
-            bg=BASE_BG,
-            activeforeground=TEXT,
-            activebackground=BASE_BG,
-            selectcolor="#2b2b2b",
-            highlightthickness=0,
-            bd=0,
-            padx=0,
+            "chooser.presorted",
+            "chooser.presorted_hint",
+            self.presorted_var,
+            self._on_presorted_toggled,
         )
-        self.presorted_checkbox.pack(side="left")
-        self.presorted_hint = tk.Label(
-            options,
-            text=tr("chooser.presorted_hint", self.language),
-            font=FONT_META,
-            fg=MUTED,
-            bg=BASE_BG,
-            anchor="w",
+        self.group_duplicates_checkbox, self.group_duplicates_hint = (
+            self._add_option_row(
+                options,
+                "chooser.group_duplicates",
+                "chooser.group_duplicates_hint",
+                self.group_duplicates_var,
+                self._on_group_duplicates_toggled,
+            )
         )
-        self.presorted_hint.pack(side="left", padx=(8, 0))
+        self.remove_missing_checkbox, self.remove_missing_hint = (
+            self._add_option_row(
+                options,
+                "chooser.remove_missing",
+                "chooser.remove_missing_hint",
+                self.remove_missing_var,
+                self._on_remove_missing_toggled,
+            )
+        )
 
         if notice:
             self.notice_label = tk.Label(
@@ -322,6 +334,43 @@ class PlaylistChooser(tk.Frame):
 
         self._wrap_names(1200)
         self.after_idle(self._update_scrollregion)
+
+    def _add_option_row(
+        self,
+        parent,
+        text_key: str,
+        hint_key: str,
+        variable: tk.BooleanVar,
+        command: Callable[[], None],
+    ):
+        row = tk.Frame(parent, bg=BASE_BG)
+        row.pack(side="top", fill="x", pady=(0, 2))
+        checkbox = tk.Checkbutton(
+            row,
+            text=tr(text_key, self.language),
+            variable=variable,
+            command=command,
+            font=("Segoe UI", 10, "bold"),
+            fg=TEXT,
+            bg=BASE_BG,
+            activeforeground=TEXT,
+            activebackground=BASE_BG,
+            selectcolor="#2b2b2b",
+            highlightthickness=0,
+            bd=0,
+            padx=0,
+        )
+        checkbox.pack(side="left")
+        hint = tk.Label(
+            row,
+            text=tr(hint_key, self.language),
+            font=FONT_META,
+            fg=MUTED,
+            bg=BASE_BG,
+            anchor="w",
+        )
+        hint.pack(side="left", padx=(8, 0))
+        return checkbox, hint
 
     def _make_card(self, summary: PlaylistSummary, index: int) -> None:
         highlighted = summary.playlist_id == self.last_playlist_id
@@ -400,8 +449,23 @@ class PlaylistChooser(tk.Frame):
         if self._on_presorted_change is not None:
             self._on_presorted_change(bool(self.presorted_var.get()))
 
+    def _on_group_duplicates_toggled(self) -> None:
+        if self._on_group_duplicates_change is not None:
+            self._on_group_duplicates_change(
+                bool(self.group_duplicates_var.get())
+            )
+
+    def _on_remove_missing_toggled(self) -> None:
+        if self._on_remove_missing_change is not None:
+            self._on_remove_missing_change(bool(self.remove_missing_var.get()))
+
     def _select(self, playlist_id: str) -> None:
-        self._on_select(playlist_id, bool(self.presorted_var.get()))
+        self._on_select(
+            playlist_id,
+            bool(self.presorted_var.get()),
+            bool(self.group_duplicates_var.get()),
+            bool(self.remove_missing_var.get()),
+        )
 
     def update_highlight(self, playlist_id: Optional[str]) -> None:
         self.last_playlist_id = playlist_id
@@ -424,6 +488,18 @@ class PlaylistChooser(tk.Frame):
             self.refresh_button.configure(text=tr("chooser.refresh", self.language))
         self.presorted_checkbox.configure(text=tr("chooser.presorted", self.language))
         self.presorted_hint.configure(text=tr("chooser.presorted_hint", self.language))
+        self.group_duplicates_checkbox.configure(
+            text=tr("chooser.group_duplicates", self.language)
+        )
+        self.group_duplicates_hint.configure(
+            text=tr("chooser.group_duplicates_hint", self.language)
+        )
+        self.remove_missing_checkbox.configure(
+            text=tr("chooser.remove_missing", self.language)
+        )
+        self.remove_missing_hint.configure(
+            text=tr("chooser.remove_missing_hint", self.language)
+        )
         if hasattr(self, "empty_label"):
             self.empty_label.configure(text=tr("chooser.empty", self.language))
         for card in self.cards.values():

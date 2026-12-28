@@ -15,6 +15,7 @@ def make_item(
     is_local=False,
     is_duplicate=False,
     occurrence=1,
+    alias_track_keys=(),
 ):
     return PlaylistItem(
         item_key=f"{track_key}#{occurrence}",
@@ -28,6 +29,7 @@ def make_item(
         duration_ms=duration_ms,
         is_local=is_local,
         is_duplicate=is_duplicate,
+        alias_track_keys=alias_track_keys,
     )
 
 
@@ -117,6 +119,302 @@ class RepositoryTest(unittest.TestCase):
         self.assertEqual(active2["A"].games, 2)
         self.assertEqual(active2["A"].wins, 2)
 
+    def test_relinked_alias_merges_split_history_and_comparisons(self):
+        import json
+
+        from elo import EloConfig, update_ratings
+
+        cfg = EloConfig()
+        self.sync(
+            [
+                make_item(0, "ORIG", "ORIG", name="Shared Song"),
+                make_item(1, "OPP", "OPP", name="Opponent"),
+            ]
+        )
+
+        def vote(left_key, right_key, left_wins):
+            left = self.repo.get_track_rating(self.playlist, left_key)
+            right = self.repo.get_track_rating(self.playlist, right_key)
+            winner = (
+                None
+                if left_wins is None
+                else (left_key if left_wins else right_key)
+            )
+            update = update_ratings(
+                left.rating, left.games, right.rating, right.games, left_wins, cfg
+            )
+            self.repo.record_vote(
+                self.playlist,
+                left_key,
+                right_key,
+                winner,
+                left.rating,
+                right.rating,
+                update,
+            )
+
+        vote("ORIG", "OPP", True)
+        vote("ORIG", "OPP", None)
+
+        # Symulacja syncu po relinkowaniu: ten sam utwor pod podmienionym ID.
+        self.sync(
+            [
+                make_item(0, "RELINK", "RELINK", name="Shared Song"),
+                make_item(1, "OPP", "OPP", name="Opponent"),
+            ]
+        )
+        opp_before = self.repo.get_track_rating(self.playlist, "OPP")
+        vote("RELINK", "OPP", False)
+
+        orig_before = self.repo.get_track_rating(self.playlist, "ORIG")
+        expected = update_ratings(
+            orig_before.rating,
+            orig_before.games,
+            opp_before.rating,
+            0,
+            False,
+            cfg,
+        )
+        self.repo.set_setting(
+            f"presorted_start_order:{self.playlist}",
+            json.dumps(["RELINK", "OPP", "ORIG"]),
+        )
+
+        self.sync(
+            [
+                make_item(
+                    0,
+                    "ORIG",
+                    "ORIG",
+                    name="Shared Song",
+                    alias_track_keys=("RELINK",),
+                ),
+                make_item(1, "OPP", "OPP", name="Opponent"),
+            ]
+        )
+
+        merged = self.repo.get_track_rating(self.playlist, "ORIG")
+        self.assertTrue(merged.active)
+        self.assertEqual(merged.games, 3)
+        self.assertEqual(
+            (merged.wins, merged.losses),
+            (orig_before.wins, orig_before.losses + 1),
+        )
+        self.assertAlmostEqual(merged.rating, expected.rating_a)
+        self.assertIsNone(self.repo.get_track_rating(self.playlist, "RELINK"))
+        self.assertIn("ORIG", {t.track_key for t in self.repo.get_active_tracks(self.playlist)})
+        self.assertNotIn(
+            "RELINK",
+            {t.track_key for t in self.repo.get_active_tracks(self.playlist)},
+        )
+        self.assertEqual(
+            json.loads(
+                self.repo.get_setting(f"presorted_start_order:{self.playlist}")
+            ),
+            ["ORIG", "OPP"],
+        )
+        self.assertEqual(self.repo.get_comparison_count(self.playlist), 3)
+        rows = self.repo.conn.execute(
+            """
+            SELECT track_a_key, track_b_key, winner_key, pair_key
+            FROM comparisons WHERE playlist_id = ?
+            """,
+            (self.playlist,),
+        ).fetchall()
+        for row in rows:
+            self.assertNotIn(
+                "RELINK",
+                (
+                    row["track_a_key"],
+                    row["track_b_key"],
+                    row["winner_key"],
+                    row["pair_key"],
+                ),
+            )
+        self.assertEqual(
+            self.repo.get_pair_counts(self.playlist, [("ORIG", "OPP")]),
+            {("OPP", "ORIG"): 3},
+        )
+
+    def test_alias_rename_without_existing_canonical_keeps_history(self):
+        from elo import EloConfig, update_ratings
+
+        cfg = EloConfig()
+        self.sync(
+            [
+                make_item(0, "RELINK", "RELINK", name="Shared Song"),
+                make_item(1, "OPP", "OPP", name="Opponent"),
+            ]
+        )
+        left = self.repo.get_track_rating(self.playlist, "RELINK")
+        right = self.repo.get_track_rating(self.playlist, "OPP")
+        update = update_ratings(
+            left.rating, left.games, right.rating, right.games, True, cfg
+        )
+        self.repo.record_vote(
+            self.playlist,
+            "RELINK",
+            "OPP",
+            "RELINK",
+            left.rating,
+            right.rating,
+            update,
+        )
+        before = self.repo.get_track_rating(self.playlist, "RELINK")
+
+        self.sync(
+            [
+                make_item(
+                    0,
+                    "ORIG",
+                    "ORIG",
+                    name="Shared Song",
+                    alias_track_keys=("RELINK",),
+                ),
+                make_item(1, "OPP", "OPP", name="Opponent"),
+            ]
+        )
+
+        after = self.repo.get_track_rating(self.playlist, "ORIG")
+        self.assertTrue(after.active)
+        self.assertEqual(
+            (after.rating, after.games, after.wins, after.losses),
+            (before.rating, before.games, before.wins, before.losses),
+        )
+        self.assertIsNone(self.repo.get_track_rating(self.playlist, "RELINK"))
+        row = self.repo.conn.execute(
+            "SELECT track_a_key, track_b_key, winner_key FROM comparisons"
+        ).fetchone()
+        self.assertEqual(
+            (row["track_a_key"], row["track_b_key"], row["winner_key"]),
+            ("ORIG", "OPP", "ORIG"),
+        )
+
+    def test_alias_migration_is_isolated_per_playlist(self):
+        from elo import EloConfig, update_ratings
+
+        cfg = EloConfig()
+        self.sync(
+            [
+                make_item(0, "RELINK", "RELINK", name="Shared Song"),
+                make_item(1, "OPP", "OPP", name="Opponent"),
+            ]
+        )
+        self.repo.sync_playlist(
+            "PL2",
+            "Inna",
+            [
+                make_item(0, "RELINK", "RELINK", name="Shared Song"),
+                make_item(1, "OTHER", "OTHER", name="Other"),
+            ],
+        )
+        left = self.repo.get_track_rating(self.playlist, "RELINK")
+        right = self.repo.get_track_rating(self.playlist, "OPP")
+        self.repo.record_vote(
+            self.playlist,
+            "RELINK",
+            "OPP",
+            "RELINK",
+            left.rating,
+            right.rating,
+            update_ratings(
+                left.rating, left.games, right.rating, right.games, True, cfg
+            ),
+        )
+        left2 = self.repo.get_track_rating("PL2", "RELINK")
+        right2 = self.repo.get_track_rating("PL2", "OTHER")
+        self.repo.record_vote(
+            "PL2",
+            "RELINK",
+            "OTHER",
+            "OTHER",
+            left2.rating,
+            right2.rating,
+            update_ratings(
+                left2.rating, left2.games, right2.rating, right2.games, False, cfg
+            ),
+        )
+        pl2_before = self.repo.get_track_rating("PL2", "RELINK")
+
+        self.sync(
+            [
+                make_item(
+                    0,
+                    "ORIG",
+                    "ORIG",
+                    name="Shared Song",
+                    alias_track_keys=("RELINK",),
+                ),
+                make_item(1, "OPP", "OPP", name="Opponent"),
+            ]
+        )
+
+        self.assertIsNotNone(self.repo.get_track_rating(self.playlist, "ORIG"))
+        self.assertIsNone(self.repo.get_track_rating(self.playlist, "RELINK"))
+        pl2_after = self.repo.get_track_rating("PL2", "RELINK")
+        self.assertIsNotNone(pl2_after)
+        self.assertEqual(
+            (
+                pl2_after.rating,
+                pl2_after.games,
+                pl2_after.wins,
+                pl2_after.losses,
+            ),
+            (
+                pl2_before.rating,
+                pl2_before.games,
+                pl2_before.wins,
+                pl2_before.losses,
+            ),
+        )
+        self.assertIsNone(self.repo.get_track_rating("PL2", "ORIG"))
+        rows = self.repo.conn.execute(
+            """
+            SELECT track_a_key, track_b_key, winner_key, pair_key
+            FROM comparisons WHERE playlist_id = 'PL2'
+            """
+        ).fetchall()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(
+            (
+                rows[0]["track_a_key"],
+                rows[0]["track_b_key"],
+                rows[0]["winner_key"],
+                rows[0]["pair_key"],
+            ),
+            ("RELINK", "OTHER", "OTHER", "OTHER\tRELINK"),
+        )
+
+    def test_alias_that_is_current_primary_is_not_merged(self):
+        self.sync(
+            [
+                make_item(0, "ORIG", "ORIG", name="Shared Song"),
+                make_item(1, "RELINK", "RELINK", name="Shared Song"),
+            ]
+        )
+        self.sync(
+            [
+                make_item(
+                    0,
+                    "ORIG",
+                    "ORIG",
+                    name="Shared Song",
+                    alias_track_keys=("RELINK",),
+                ),
+                make_item(1, "RELINK", "RELINK", name="Shared Song"),
+            ]
+        )
+
+        active = {
+            track.track_key
+            for track in self.repo.get_active_tracks(self.playlist)
+        }
+        self.assertEqual(active, {"ORIG", "RELINK"})
+        self.assertEqual(
+            [item.track_key for item in self.repo.get_playlist_items(self.playlist)],
+            ["ORIG", "RELINK"],
+        )
+
     def test_duplicates_by_track_key_share_one_rating(self):
         items = [
             make_item(0, "T1", "T1", occurrence=1),
@@ -135,6 +433,124 @@ class RepositoryTest(unittest.TestCase):
         stored = self.repo.get_playlist_items(self.playlist)
         self.assertEqual([it.is_duplicate for it in stored], [False, True, False])
         self.assertEqual([it.item_key for it in stored], ["T1#1", "T1#2", "T2#1"])
+
+    def test_remove_missing_deletes_ratings_comparisons_and_start_order(self):
+        import json
+
+        from elo import EloConfig, update_ratings
+
+        cfg = EloConfig()
+
+        def vote(playlist_id, left_key, right_key):
+            left = self.repo.get_track_rating(playlist_id, left_key)
+            right = self.repo.get_track_rating(playlist_id, right_key)
+            update = update_ratings(
+                left.rating, left.games, right.rating, right.games, True, cfg
+            )
+            self.repo.record_vote(
+                playlist_id,
+                left_key,
+                right_key,
+                left_key,
+                left.rating,
+                right.rating,
+                update,
+            )
+
+        self.sync(
+            [
+                make_item(0, "A", "A"),
+                make_item(1, "B", "B"),
+                make_item(2, "C", "C"),
+            ]
+        )
+        self.repo.sync_playlist(
+            "PL2",
+            "Inna",
+            [make_item(0, "A", "A"), make_item(1, "D", "D")],
+        )
+        vote(self.playlist, "A", "B")
+        vote(self.playlist, "B", "C")
+        vote("PL2", "A", "D")
+        self.repo.set_setting(
+            f"presorted_start_order:{self.playlist}",
+            json.dumps(["A", "B", "C", "STALE"]),
+        )
+
+        result = self.sync(
+            [
+                make_item(0, "B", "B"),
+                make_item(1, "C", "C"),
+                make_item(2, "NEW", "NEW"),
+            ],
+            remove_missing=True,
+        )
+
+        self.assertEqual(result.removed_keys, ("A",))
+        self.assertEqual(result.new_keys, ("NEW",))
+        self.assertIsNone(self.repo.get_track_rating(self.playlist, "A"))
+        self.assertEqual(self.repo.get_comparison_count(self.playlist), 1)
+        rows = self.repo.conn.execute(
+            "SELECT track_a_key, track_b_key FROM comparisons "
+            "WHERE playlist_id = ?",
+            (self.playlist,),
+        ).fetchall()
+        self.assertEqual([tuple(row) for row in rows], [("B", "C")])
+        self.assertEqual(
+            json.loads(
+                self.repo.get_setting(f"presorted_start_order:{self.playlist}")
+            ),
+            ["B", "C"],
+        )
+        self.assertEqual(
+            [item.track_key for item in self.repo.get_playlist_items(self.playlist)],
+            ["B", "C", "NEW"],
+        )
+        # Inna playlista pozostaje nietknieta.
+        self.assertIsNotNone(self.repo.get_track_rating("PL2", "A"))
+        self.assertEqual(self.repo.get_comparison_count("PL2"), 1)
+
+    def test_remove_missing_also_deletes_previously_inactive_rows(self):
+        from elo import EloConfig, update_ratings
+
+        self.sync([make_item(0, "A", "A"), make_item(1, "B", "B")])
+        left = self.repo.get_track_rating(self.playlist, "A")
+        right = self.repo.get_track_rating(self.playlist, "B")
+        update = update_ratings(
+            left.rating, left.games, right.rating, right.games, True, EloConfig()
+        )
+        self.repo.record_vote(
+            self.playlist, "A", "B", "A", left.rating, right.rating, update
+        )
+        self.sync([make_item(0, "B", "B")])
+        self.assertFalse(self.repo.get_track_rating(self.playlist, "A").active)
+
+        result = self.sync([make_item(0, "B", "B")], remove_missing=True)
+
+        self.assertEqual(result.removed_keys, ())
+        self.assertIsNone(self.repo.get_track_rating(self.playlist, "A"))
+        self.assertEqual(self.repo.get_comparison_count(self.playlist), 0)
+
+    def test_default_sync_keeps_missing_track_history_and_comparisons(self):
+        from elo import EloConfig, update_ratings
+
+        self.sync([make_item(0, "A", "A"), make_item(1, "B", "B")])
+        left = self.repo.get_track_rating(self.playlist, "A")
+        right = self.repo.get_track_rating(self.playlist, "B")
+        update = update_ratings(
+            left.rating, left.games, right.rating, right.games, True, EloConfig()
+        )
+        self.repo.record_vote(
+            self.playlist, "A", "B", "A", left.rating, right.rating, update
+        )
+
+        self.sync([make_item(0, "B", "B")])
+
+        removed = self.repo.get_track_rating(self.playlist, "A")
+        self.assertIsNotNone(removed)
+        self.assertFalse(removed.active)
+        self.assertEqual(removed.games, 1)
+        self.assertEqual(self.repo.get_comparison_count(self.playlist), 1)
 
     def test_record_vote_updates_both_ratings_and_comparison_row(self):
         from elo import EloConfig, update_ratings

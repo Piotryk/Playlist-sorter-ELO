@@ -146,29 +146,49 @@ def describe_sync_changes(sync: SyncResult) -> str:
 
 
 class Publisher:
-    def __init__(self, service, repository, playlist_id: str, initial_rating: float = INITIAL_RATING):
+    def __init__(
+        self,
+        service,
+        repository,
+        playlist_id: str,
+        initial_rating: float = INITIAL_RATING,
+        match_duplicates_by_name: bool = True,
+        remove_missing: bool = False,
+    ):
         self.service = service
         self.repository = repository
         self.playlist_id = playlist_id
         self.initial_rating = float(initial_rating)
+        self.match_duplicates_by_name = bool(match_duplicates_by_name)
+        self.remove_missing = bool(remove_missing)
+
+    def _fetch_playlist(self):
+        return self.service.fetch_playlist(
+            self.playlist_id,
+            match_duplicates_by_name=self.match_duplicates_by_name,
+        )
+
+    def _sync_playlist(self, data):
+        return self.repository.sync_playlist(
+            playlist_id=self.playlist_id,
+            name=data.name,
+            items=data.items,
+            snapshot_id=data.snapshot_id,
+            initial_rating=self.initial_rating,
+            remove_missing=self.remove_missing,
+        )
 
     def publish(
         self, progress_callback: Optional[Callable[[int, int], None]] = None
     ) -> PublishResult:
-        data = self.service.fetch_playlist(self.playlist_id)
+        data = self._fetch_playlist()
         if not data.items:
             raise PublishError(
                 "Playlista na Spotify jest pusta — nie ma czego sortować.",
                 "empty",
             )
 
-        sync = self.repository.sync_playlist(
-            playlist_id=self.playlist_id,
-            name=data.name,
-            items=data.items,
-            snapshot_id=data.snapshot_id,
-            initial_rating=self.initial_rating,
-        )
+        sync = self._sync_playlist(data)
         ratings: Dict[str, Rating] = {
             rating.track_key: rating
             for rating in self.repository.get_active_tracks(self.playlist_id)
@@ -233,14 +253,8 @@ class Publisher:
             if progress_callback is not None:
                 progress_callback(index, total)
 
-        fresh = self.service.fetch_playlist(self.playlist_id)
-        readback_sync = self.repository.sync_playlist(
-            playlist_id=self.playlist_id,
-            name=fresh.name,
-            items=fresh.items,
-            snapshot_id=fresh.snapshot_id,
-            initial_rating=self.initial_rating,
-        )
+        fresh = self._fetch_playlist()
+        readback_sync = self._sync_playlist(fresh)
 
         expected_uris = [item.uri for item in target_items]
         actual_uris = [item.uri for item in fresh.items]

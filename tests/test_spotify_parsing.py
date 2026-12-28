@@ -58,6 +58,101 @@ class PlaylistParsingTest(unittest.TestCase):
         self.assertEqual([it.position for it in items], [0, 1, 2])
         self.assertEqual(len({it.item_key for it in items}), 3)
 
+    def test_duplicates_by_name_group_different_ids_with_same_metadata(self):
+        raw = [
+            {"track": track("T1", name="Song", artists=[{"name": "Artist"}], duration_ms=200000)},
+            {"track": track("T2", name="Song", artists=[{"name": "Artist"}], duration_ms=200000)},
+            {"track": track("T3", name="Other", artists=[{"name": "Artist"}], duration_ms=200000)},
+            {"track": track("T4", name="Song", artists=[{"name": "Artist"}], duration_ms=200001)},
+            {"track": track("T5", name="Song", artists=[{"name": "Other"}], duration_ms=200000)},
+        ]
+        items = build_playlist_items(raw)
+        self.assertEqual(
+            [it.track_key for it in items],
+            ["T1", "T1", "T3", "T4", "T5"],
+        )
+        self.assertEqual(
+            [it.item_key for it in items],
+            ["T1#1", "T1#2", "T3#1", "T4#1", "T5#1"],
+        )
+        self.assertEqual(
+            [it.is_duplicate for it in items],
+            [False, True, False, False, False],
+        )
+        duplicate = items[1]
+        self.assertEqual(duplicate.track_id, "T2")
+        self.assertEqual(duplicate.uri, "spotify:track:T2")
+        self.assertEqual(duplicate.alias_track_keys, ("T2",))
+
+    def test_duplicates_by_name_can_be_disabled(self):
+        raw = [
+            {"track": track("T1", name="Song", artists=[{"name": "Artist"}], duration_ms=200000)},
+            {"track": track("T2", name="Song", artists=[{"name": "Artist"}], duration_ms=200000)},
+            {"track": track("T1", name="Song", artists=[{"name": "Artist"}], duration_ms=200000)},
+        ]
+        items = build_playlist_items(raw, match_duplicates_by_name=False)
+        self.assertEqual(
+            [it.track_key for it in items], ["T1", "T2", "T1"]
+        )
+        self.assertEqual(
+            [it.item_key for it in items], ["T1#1", "T2#1", "T1#2"]
+        )
+        self.assertEqual([it.is_duplicate for it in items], [False, False, True])
+
+    def test_repeated_id_with_changed_metadata_does_not_poison_group(self):
+        raw = [
+            {"track": track("T1", name="Old", artists=[{"name": "Artist"}], duration_ms=200000)},
+            {"track": track("T1", name="New", artists=[{"name": "Artist"}], duration_ms=200000)},
+            {"track": track("T2", name="New", artists=[{"name": "Artist"}], duration_ms=200000)},
+        ]
+        items = build_playlist_items(raw)
+        self.assertEqual([it.track_key for it in items], ["T1", "T1", "T2"])
+        self.assertEqual([it.is_duplicate for it in items], [False, True, False])
+
+    def test_placeholder_items_are_not_grouped_by_name(self):
+        raw = [
+            {"track": {"id": "T1", "uri": "spotify:track:T1", "is_local": False}},
+            {"track": {"id": "T2", "uri": "spotify:track:T2", "name": "", "artists": [], "duration_ms": 0}},
+            {"track": None},
+            {"track": None},
+        ]
+        items = build_playlist_items(raw)
+        self.assertEqual([it.is_duplicate for it in items], [False, False, False, False])
+        self.assertNotEqual(items[0].track_key, items[1].track_key)
+        self.assertNotEqual(items[2].track_key, items[3].track_key)
+
+    def test_fetch_playlist_forwards_name_duplicate_option(self):
+        raw_tracks = [
+            track("T1", name="Same", artists=[{"name": "Artist"}], duration_ms=200000),
+            track("T2", name="Same", artists=[{"name": "Artist"}], duration_ms=200000),
+        ]
+
+        class FakeClient:
+            def playlist(self, playlist_id):
+                return {"name": "Lista", "snapshot_id": "S"}
+
+            def playlist_items(self, playlist_id, **kwargs):
+                return {
+                    "items": [{"track": item} for item in raw_tracks],
+                    "next": None,
+                    "total": 2,
+                }
+
+        service = SpotifyService.__new__(SpotifyService)
+        service._client = FakeClient()
+        enabled = service.fetch_playlist("PL1")
+        disabled = service.fetch_playlist(
+            "PL1", match_duplicates_by_name=False
+        )
+        self.assertEqual(
+            [(it.track_key, it.is_duplicate) for it in enabled.items],
+            [("T1", False), ("T1", True)],
+        )
+        self.assertEqual(
+            [(it.track_key, it.is_duplicate) for it in disabled.items],
+            [("T1", False), ("T2", False)],
+        )
+
     def test_local_track_has_local_key_no_cover_and_name(self):
         local_uri = "spotify:local:Artist:Album:Local%20Title:180"
         local = track(
@@ -105,7 +200,12 @@ class PlaylistParsingTest(unittest.TestCase):
         self.assertEqual(items[1].duration_ms, 0)
 
     def test_unavailable_item_does_not_crash_and_keeps_position(self):
-        raw = [{"track": track("T1")}, {}, {"track": None}, {"track": track("T2")}]
+        raw = [
+            {"track": track("T1", name="First", duration_ms=100000)},
+            {},
+            {"track": None},
+            {"track": track("T2", name="Second", duration_ms=200000)},
+        ]
         items = build_playlist_items(raw)
         self.assertEqual(len(items), 4)
         self.assertEqual([it.position for it in items], [0, 1, 2, 3])
@@ -210,6 +310,39 @@ class PlaylistParsingTest(unittest.TestCase):
         self.assertEqual(items[0].image_url, "http://img/ep")
         self.assertEqual(items[1].artists, "Artist")
         self.assertEqual(items[1].image_url, "http://img/track")
+
+    def test_relinked_track_uses_linked_from_as_identity_and_keeps_alias(self):
+        relinked = track("RELINKED", name="Inis Mona")
+        relinked["linked_from"] = {
+            "id": "ORIGINAL",
+            "uri": "spotify:track:ORIGINAL",
+        }
+        relinked["is_playable"] = True
+        relinked_without_uri = track("RELINKED2", name="Only ID")
+        relinked_without_uri["linked_from"] = {"id": "ORIGINAL2"}
+
+        items = build_playlist_items(
+            [
+                {"track": relinked},
+                {"track": track("ORIGINAL", name="Inis Mona")},
+                {"track": relinked_without_uri},
+                {"track": track("OTHER")},
+            ]
+        )
+
+        first, duplicate, derived_uri, other = items
+        self.assertEqual(first.track_key, "ORIGINAL")
+        self.assertEqual(first.track_id, "ORIGINAL")
+        self.assertEqual(first.uri, "spotify:track:ORIGINAL")
+        self.assertEqual(first.alias_track_keys, ("RELINKED",))
+        self.assertIs(first.is_playable, True)
+        self.assertEqual(duplicate.track_key, "ORIGINAL")
+        self.assertEqual(duplicate.item_key, "ORIGINAL#2")
+        self.assertTrue(duplicate.is_duplicate)
+        self.assertEqual(derived_uri.track_key, "ORIGINAL2")
+        self.assertEqual(derived_uri.uri, "spotify:track:ORIGINAL2")
+        self.assertEqual(derived_uri.alias_track_keys, ("RELINKED2",))
+        self.assertEqual(other.alias_track_keys, ())
 
     def test_parses_playability_and_restriction_reason(self):
         unavailable = track("T1")

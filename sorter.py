@@ -57,6 +57,18 @@ class RestartResult:
     rating_mode: str = "default"
 
 
+@dataclass(frozen=True)
+class ImportComparisonsResult:
+    imported: int
+    already_imported: int
+    skipped_unmatched: int
+    skipped_self: int
+    source_playlists: int
+    imported_sources: int
+    backup_path: Optional[Path]
+    progress: Progress
+
+
 class SortSession:
     def __init__(
         self,
@@ -66,12 +78,14 @@ class SortSession:
         rng: Optional[random.Random] = None,
         lookahead: int = 2,
         matchmaking_method: str = DEFAULT_MATCHMAKING_METHOD,
+        group_duplicates_by_name: bool = True,
     ):
         self.repo = repository
         self.playlist_id = playlist_id
         self.elo_config = elo_config or EloConfig()
         self.rng = rng or random.Random()
         self.lookahead = lookahead
+        self.group_duplicates_by_name = bool(group_duplicates_by_name)
         get_matchmaking_method(matchmaking_method)
         self.matchmaking_method = matchmaking_method
         self._matchmaking_state = MatchmakingState()
@@ -120,6 +134,32 @@ class SortSession:
             backup_path=backup_path,
             progress=self.progress,
             rating_mode=rating_mode,
+        )
+
+    def import_comparisons(self, backup_dir=None) -> ImportComparisonsResult:
+        """Importuje porownania z innych playlist i przelicza ELO biezacej.
+
+        Po dodaniu nowych porownan sesja jest przeladowywana (swieza para,
+        ranking i postep); przy braku nowych porownan biezaca para zostaje.
+        """
+        result = self.repo.import_comparisons(
+            self.playlist_id,
+            group_duplicates_by_name=self.group_duplicates_by_name,
+            elo_config=self.elo_config,
+            backup_dir=backup_dir,
+            create_backup=True,
+        )
+        if result.imported > 0:
+            self.reload()
+        return ImportComparisonsResult(
+            imported=result.imported,
+            already_imported=result.already_imported,
+            skipped_unmatched=result.skipped_unmatched,
+            skipped_self=result.skipped_self,
+            source_playlists=result.source_playlists,
+            imported_sources=result.imported_sources,
+            backup_path=result.backup_path,
+            progress=self.progress,
         )
 
     def _compute_progress(self) -> Progress:

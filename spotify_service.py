@@ -130,16 +130,26 @@ def _parse_playability(wrapper: Mapping[str, Any], track: Mapping[str, Any]):
     return is_playable, reason
 
 
-def build_playlist_items(raw_items: Sequence[Any]) -> List[PlaylistItem]:
+def build_playlist_items(
+    raw_items: Sequence[Any],
+    match_duplicates_by_name: bool = True,
+) -> List[PlaylistItem]:
     """Zamienia surowe elementy playlisty Spotify na PlaylistItem.
 
     Obsluguje zarowno stary format (`track`), nowy (`item`), jak i brak danych
     (niedostepny utwor). Duplikaty po logicznym kluczu (ID utworu / URI lokalnego
     pliku) dostaja wspolny `track_key`; pierwsze wystapienie jest primary,
     kolejne maja `is_duplicate=True`.
+
+    Gdy `match_duplicates_by_name=True`, takze utwory o roznych ID, ale
+    identycznym tytule, wykonawcy i czasie trwania (w milisekundach) sa
+    traktowane jako duplikaty. Zachowuja wlasne `track_id`/`uri`, a oryginalny
+    klucz trafia do `alias_track_keys`, aby historia mogla zostac scalona.
     """
     result: List[PlaylistItem] = []
     occurrences: Dict[str, int] = {}
+    key_to_group: Dict[str, str] = {}
+    metadata_groups: Dict[tuple, str] = {}
 
     for position, raw in enumerate(raw_items):
         wrapper = raw if isinstance(raw, Mapping) else {}
@@ -173,20 +183,51 @@ def build_playlist_items(raw_items: Sequence[Any]) -> List[PlaylistItem]:
             continue
 
         is_local = bool(track.get("is_local") or wrapper.get("is_local"))
-        track_id = track.get("id")
-        uri = track.get("uri")
+        raw_track_id = track.get("id")
+        raw_uri = track.get("uri")
+        track_id = str(raw_track_id) if raw_track_id else None
+        uri = str(raw_uri) if raw_uri else None
+        alias_track_keys: tuple = ()
+
+        # Spotify track relinking: przy `market` utwor z playlisty moze byc
+        # podmieniony na playable copy, a oryginalne ID/URI trafia do
+        # `linked_from`. To oryginal jest stabilna tozsamoscia pozycji na
+        # playliscie (i to jego URI pasuje do offsetu start_playback), wiec
+        # budujemy klucz z `linked_from`, a biezace ID zapisujemy jako alias
+        # do scalenia historii utworzonych wczesniej pod podmienionym kluczem.
+        linked_from = track.get("linked_from")
+        if not is_local and isinstance(linked_from, Mapping):
+            linked_id_raw = linked_from.get("id")
+            linked_uri_raw = linked_from.get("uri")
+            if linked_id_raw or linked_uri_raw:
+                canonical_id = (
+                    str(linked_id_raw)
+                    if linked_id_raw
+                    else _track_id_from_uri(linked_uri_raw)
+                )
+                if canonical_id:
+                    previous_key = (
+                        track_id
+                        if track_id
+                        else (f"uri:{uri}" if uri else None)
+                    )
+                    if previous_key and previous_key != canonical_id:
+                        alias_track_keys = (previous_key,)
+                    track_id = canonical_id
+                    uri = (
+                        str(linked_uri_raw)
+                        if linked_uri_raw
+                        else f"spotify:track:{canonical_id}"
+                    )
 
         if is_local:
-            track_key = "local:" + str(uri or f"position:{position}")
+            base_key = "local:" + str(uri or f"position:{position}")
         elif track_id:
-            track_key = str(track_id)
+            base_key = track_id
         elif uri:
-            track_key = "uri:" + str(uri)
+            base_key = "uri:" + uri
         else:
-            track_key = f"unknown:{position}"
-
-        count = occurrences.get(track_key, 0) + 1
-        occurrences[track_key] = count
+            base_key = f"unknown:{position}"
 
         name = str(track.get("name") or "(bez tytułu)")
         artists = _resolve_artists(track)
@@ -197,6 +238,42 @@ def build_playlist_items(raw_items: Sequence[Any]) -> List[PlaylistItem]:
         except (TypeError, ValueError):
             duration_ms = 0
         is_playable, restriction_reason = _parse_playability(wrapper, track)
+
+        metadata_key = None
+        if (
+            match_duplicates_by_name
+            and not is_local
+            and track_id
+            and duration_ms > 0
+            and str(track.get("name") or "").strip()
+            and artists
+            and artists != "Nieznany artysta"
+        ):
+            metadata_key = (name, artists, duration_ms)
+
+        first_occurrence = base_key not in key_to_group
+        if not first_occurrence:
+            effective_key = key_to_group[base_key]
+        elif metadata_key is not None and metadata_key in metadata_groups:
+            effective_key = metadata_groups[metadata_key]
+        else:
+            effective_key = base_key
+        key_to_group[base_key] = effective_key
+        if (
+            first_occurrence
+            and metadata_key is not None
+            and effective_key == base_key
+        ):
+            metadata_groups.setdefault(metadata_key, effective_key)
+
+        aliases = list(alias_track_keys)
+        if base_key != effective_key and base_key not in aliases:
+            aliases.append(base_key)
+        alias_track_keys = tuple(aliases)
+        track_key = effective_key
+
+        count = occurrences.get(track_key, 0) + 1
+        occurrences[track_key] = count
 
         result.append(
             PlaylistItem(
@@ -213,6 +290,7 @@ def build_playlist_items(raw_items: Sequence[Any]) -> List[PlaylistItem]:
                 is_duplicate=count > 1,
                 is_playable=is_playable,
                 restriction_reason=restriction_reason,
+                alias_track_keys=alias_track_keys,
             )
         )
 
@@ -450,11 +528,13 @@ class SpotifyService:
         self,
         playlist_id: str,
         on_progress: Optional[Callable[[int, Optional[int]], None]] = None,
+        match_duplicates_by_name: bool = True,
     ) -> PlaylistData:
         """Pobiera metadane playlisty i wszystkie jej elementy (z paginacja).
 
         `on_progress(loaded, total)` jest wolane po metadanych (0, total) i po
         kazdej stronie elementow; `total` to liczba pozycji z API.
+        `match_duplicates_by_name` wlacza grupowanie po tytule/wykonawcy/czasie.
         """
         meta = self._client.playlist(playlist_id)
         name = str(meta.get("name") or playlist_id)
@@ -485,7 +565,12 @@ class SpotifyService:
                 break
             page = self._client.next(page)
 
-        items = tuple(build_playlist_items(raw_items))
+        items = tuple(
+            build_playlist_items(
+                raw_items,
+                match_duplicates_by_name=match_duplicates_by_name,
+            )
+        )
         self._remember_playability(items, market)
         return PlaylistData(
             playlist_id=playlist_id,

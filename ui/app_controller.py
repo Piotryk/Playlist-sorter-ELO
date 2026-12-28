@@ -82,10 +82,18 @@ class AppController:
         self._playlist_token = 0
         self._list_loading_started = 0.0
         self._list_progress_seen = False
-        # Stan checkboxa "Wstępnie posortowana" tylko na czas sesji aplikacji.
+        # Stany checkboxow choosera tylko na czas sesji aplikacji.
         self._chooser_presorted = False
-        # (playlist_id, presorted, nazwa, liczba_utworow)
-        self._pending_open: Optional[Tuple[str, bool, Optional[str], Optional[int]]] = None
+        self._chooser_group_duplicates = True
+        self._chooser_remove_missing = False
+        # Ustawienia aktywnej sesji sortowania (dla Publisher).
+        self._active_group_duplicates = True
+        self._active_remove_missing = False
+        # (playlist_id, presorted, group_duplicates, remove_missing,
+        #  nazwa, liczba_utworow)
+        self._pending_open: Optional[
+            Tuple[str, bool, bool, bool, Optional[str], Optional[int]]
+        ] = None
 
         self._setup_window()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -140,14 +148,18 @@ class AppController:
                 self.repo.get_playlist_rating_mode(auto_id) == "presorted"
             )
             self._chooser_presorted = presorted
+            self._chooser_group_duplicates = True
+            self._chooser_remove_missing = False
+            self._active_group_duplicates = True
+            self._active_remove_missing = False
             name, total = self._saved_playlist_info(auto_id)
             self._playlist_token += 1
             token = self._playlist_token
-            self._pending_open = (auto_id, presorted, name, total)
+            self._pending_open = (auto_id, presorted, True, False, name, total)
             self._show_playlist_loading(name, total, on_cancel=None)
             threading.Thread(
                 target=self._open_playlist_worker,
-                args=(token, auto_id, presorted),
+                args=(token, auto_id, presorted, True, False),
                 daemon=True,
             ).start()
             self._poll_queues()
@@ -226,7 +238,14 @@ class AppController:
 
     # -- otwieranie playlisty -------------------------------------------------
 
-    def _sync_playlist(self, playlist_id: str, presorted: bool, on_progress=None):
+    def _sync_playlist(
+        self,
+        playlist_id: str,
+        presorted: bool,
+        group_duplicates_by_name: bool = True,
+        remove_missing: bool = False,
+        on_progress=None,
+    ):
         data, _seeded = load_playlist(
             self.repo,
             self.service,
@@ -234,17 +253,26 @@ class AppController:
             presorted,
             initial_rating=self.elo_config.initial_rating,
             on_progress=on_progress,
+            group_duplicates_by_name=group_duplicates_by_name,
+            remove_missing=remove_missing,
         )
         self.repo.set_last_playlist_id(playlist_id)
         return data
 
     def _open_playlist_worker(
-        self, token: int, playlist_id: str, presorted: bool
+        self,
+        token: int,
+        playlist_id: str,
+        presorted: bool,
+        group_duplicates_by_name: bool = True,
+        remove_missing: bool = False,
     ) -> None:
         try:
             data = self._sync_playlist(
                 playlist_id,
                 presorted,
+                group_duplicates_by_name=group_duplicates_by_name,
+                remove_missing=remove_missing,
                 on_progress=lambda loaded, total: self._queue.put(
                     ("playlist_progress", token, loaded, total)
                 ),
@@ -274,27 +302,60 @@ class AppController:
         presorted: bool,
         name: Optional[str] = None,
         total: Optional[int] = None,
+        group_duplicates_by_name: bool = True,
+        remove_missing: bool = False,
     ) -> None:
         self._cancel_screen_job()
         self._chooser_presorted = bool(presorted)
+        self._chooser_group_duplicates = bool(group_duplicates_by_name)
+        self._chooser_remove_missing = bool(remove_missing)
+        self._active_group_duplicates = bool(group_duplicates_by_name)
+        self._active_remove_missing = bool(remove_missing)
         self._playlist_token += 1
         token = self._playlist_token
-        self._pending_open = (playlist_id, bool(presorted), name, total)
+        self._pending_open = (
+            playlist_id,
+            bool(presorted),
+            bool(group_duplicates_by_name),
+            bool(remove_missing),
+            name,
+            total,
+        )
         on_cancel = (
             self._cancel_loading_open if self._playlists is not None else None
         )
         self._show_playlist_loading(name, total, on_cancel=on_cancel)
         threading.Thread(
             target=self._open_playlist_worker,
-            args=(token, playlist_id, bool(presorted)),
+            args=(
+                token,
+                playlist_id,
+                bool(presorted),
+                bool(group_duplicates_by_name),
+                bool(remove_missing),
+            ),
             daemon=True,
         ).start()
 
     def _on_presorted_change(self, value: bool) -> None:
         self._chooser_presorted = bool(value)
 
-    def _on_playlist_selected(self, playlist_id: str, presorted: bool) -> None:
+    def _on_group_duplicates_change(self, value: bool) -> None:
+        self._chooser_group_duplicates = bool(value)
+
+    def _on_remove_missing_change(self, value: bool) -> None:
+        self._chooser_remove_missing = bool(value)
+
+    def _on_playlist_selected(
+        self,
+        playlist_id: str,
+        presorted: bool,
+        group_duplicates_by_name: bool = True,
+        remove_missing: bool = False,
+    ) -> None:
         self._chooser_presorted = bool(presorted)
+        self._chooser_group_duplicates = bool(group_duplicates_by_name)
+        self._chooser_remove_missing = bool(remove_missing)
         name: Optional[str] = None
         total: Optional[int] = None
         for summary in self._playlists or []:
@@ -303,15 +364,32 @@ class AppController:
                 total = summary.track_count
                 break
         self._open_playlist_async(
-            playlist_id, presorted, name=name, total=total
+            playlist_id,
+            presorted,
+            name=name,
+            total=total,
+            group_duplicates_by_name=group_duplicates_by_name,
+            remove_missing=remove_missing,
         )
 
     def _retry_pending_open(self) -> None:
         if self._pending_open is None:
             return
-        playlist_id, presorted, name, total = self._pending_open
+        (
+            playlist_id,
+            presorted,
+            group_duplicates_by_name,
+            remove_missing,
+            name,
+            total,
+        ) = self._pending_open
         self._open_playlist_async(
-            playlist_id, presorted, name=name, total=total
+            playlist_id,
+            presorted,
+            name=name,
+            total=total,
+            group_duplicates_by_name=group_duplicates_by_name,
+            remove_missing=remove_missing,
         )
 
     def _cancel_loading_open(self) -> None:
@@ -645,6 +723,10 @@ class AppController:
             on_presorted_change=self._on_presorted_change,
             language=self.language,
             on_language_change=self._set_language,
+            group_duplicates_by_name=self._chooser_group_duplicates,
+            on_group_duplicates_change=self._on_group_duplicates_change,
+            remove_missing=self._chooser_remove_missing,
+            on_remove_missing_change=self._on_remove_missing_change,
         )
         self._chooser = chooser
         chooser.pack(fill="both", expand=True)
@@ -682,7 +764,12 @@ class AppController:
         loading = self._loading
         try:
             session = SortSession(
-                self.repo, playlist_id, elo_config=self.elo_config
+                self.repo,
+                playlist_id,
+                elo_config=self.elo_config,
+                group_duplicates_by_name=getattr(
+                    self, "_active_group_duplicates", True
+                ),
             )
             playback = PlaybackController(self.service, self.repo, playlist_id)
             publisher = Publisher(
@@ -690,6 +777,10 @@ class AppController:
                 self.repo,
                 playlist_id,
                 initial_rating=self.elo_config.initial_rating,
+                match_duplicates_by_name=getattr(
+                    self, "_active_group_duplicates", True
+                ),
+                remove_missing=getattr(self, "_active_remove_missing", False),
             )
             sort_app = SortView(
                 self.root,

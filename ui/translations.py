@@ -31,6 +31,22 @@ _TEXTS = {
         "en": "— seed ratings from playlist order (only for playlists with no comparison history)",
         "pl": "— ratingi startowe wg kolejności playlisty (tylko gdy playlista nie ma historii porównań)",
     },
+    "chooser.group_duplicates": {
+        "en": "Duplicates by name",
+        "pl": "Duplikaty na podstawie nazw",
+    },
+    "chooser.group_duplicates_hint": {
+        "en": "— treat tracks with the same title, artist and duration as one (shared ELO)",
+        "pl": "— łączy utwory o tym samym tytule, wykonawcy i czasie trwania w jeden (wspólne ELO)",
+    },
+    "chooser.remove_missing": {
+        "en": "Remove missing tracks from database",
+        "pl": "Usuń brakujące utwory z bazy",
+    },
+    "chooser.remove_missing_hint": {
+        "en": "— on load, delete tracks no longer on the playlist from the local database (rating and history)",
+        "pl": "— przy wczytywaniu usuwa z lokalnej bazy utwory, których nie ma już na playliście (rating i historia)",
+    },
     "chooser.empty": {
         "en": "No playlists were found in your Spotify account.",
         "pl": "Nie znaleziono playlist na Twoim koncie Spotify.",
@@ -154,6 +170,7 @@ _TEXTS = {
     "sort.vote": {"en": "Choose", "pl": "Wybieram"},
     "sort.card_elo": {"en": "Current ELO: {rating}", "pl": "Obecne ELO: {rating}"},
     "sort.play_start": {"en": "▶  From 0:00 ({shortcut})", "pl": "▶  Od 0:00 ({shortcut})"},
+    "sort.play_quarter": {"en": "▶  From ¼ ({shortcut})", "pl": "▶  Od ¼ ({shortcut})"},
     "sort.play_minute": {"en": "▶  From 1:00 ({shortcut})", "pl": "▶  Od 1:00 ({shortcut})"},
     "sort.back": {
         "en": "Back to playlists",
@@ -200,6 +217,10 @@ _TEXTS = {
     "sort.pause": {"en": "⏸  Pause", "pl": "⏸  Pauza"},
     "sort.draw": {"en": "Draw (↓)", "pl": "Remis (↓)"},
     "sort.publish": {"en": "Update on Spotify", "pl": "Aktualizuj na Spotify"},
+    "sort.import_comparisons": {
+        "en": "Import comparisons from other playlists",
+        "pl": "Importuj porównania z innych playlist",
+    },
     "sort.reset_ratings": {"en": "Reset ratings…", "pl": "Reset ratingów…"},
     "sort.reset_marks": {"en": "Reset marks…", "pl": "Reset oznaczeń…"},
     "ranking.title": {"en": "ELO ranking", "pl": "Ranking ELO"},
@@ -235,8 +256,8 @@ _TEXTS = {
         "pl": "Porównania: {votes} • aktywne utwory: {active} • pliki lokalne: {local}",
     },
     "progress.header": {
-        "en": "Playlist ID: {playlist_id} • {active} active tracks • {votes} comparisons",
-        "pl": "ID playlisty: {playlist_id} • {active} aktywnych utworów • {votes} porównań",
+        "en": "Playlist ID: {playlist_id} • {active} tracks • {votes} comparisons",
+        "pl": "ID playlisty: {playlist_id} • {active} utworów • {votes} porównań",
     },
     "playback.unavailable": {
         "en": "Playback is unavailable.",
@@ -268,6 +289,11 @@ _TEXTS = {
     "sort.busy_close": {
         "en": "Publishing is in progress. Wait for it to finish before closing the window.",
         "pl": "Publikowanie w toku — poczekaj na zakończenie, zanim zamkniesz okno.",
+    },
+    "dialog.import_title": {"en": "Import comparisons", "pl": "Importuj porównania"},
+    "dialog.import_question": {
+        "en": "Import comparison results from other playlists into this playlist?\n\n• Only comparisons whose both tracks are on this playlist will be copied (matching also uses aliases and duplicate-name groups when enabled).\n• ELO ratings on this playlist will be recalculated from its current ratings using the imported results.\n• Comparisons already imported from the same source will be skipped.\n• Other playlists and the Spotify playlist order will not change.\n• A database backup will be created in data/backups/ before importing.\n\nContinue?",
+        "pl": "Zaimportować wyniki porównań z innych playlist do tej playlisty?\n\n• Skopiowane zostaną tylko porównania, których oba utwory są na tej playliście (dopasowanie uwzględnia też aliasy oraz grupy duplikatów po nazwie, gdy opcja jest włączona).\n• Ratingi ELO tej playlisty zostaną przeliczone od jej obecnych ratingów na podstawie zaimportowanych wyników.\n• Porównania już wcześniej zaimportowane z tego samego źródła zostaną pominięte.\n• Inne playlisty i kolejność na Spotify pozostaną bez zmian.\n• Przed importem powstanie kopia bazy w data/backups/.\n\nKontynuować?",
     },
     "dialog.reset_ratings_title": {"en": "Reset ratings", "pl": "Reset ratingów"},
     "dialog.reset_ratings_question": {
@@ -321,6 +347,18 @@ _TEXTS = {
     "status.reset_error": {
         "en": "⚠ Could not reset ratings: {detail}",
         "pl": "⚠ Nie udało się zresetować ratingów: {detail}",
+    },
+    "status.import_error": {
+        "en": "⚠ Could not import comparisons: {detail}",
+        "pl": "⚠ Nie udało się zaimportować porównań: {detail}",
+    },
+    "status.import_success": {
+        "en": "Imported comparisons: {imported} (source playlists: {sources}). Skipped: {already} already imported, {unmatched} without both tracks on this playlist, {same} collapsing onto the same track. Database backup: {backup}",
+        "pl": "Zaimportowano porównań: {imported} (źródłowe playlisty: {sources}). Pominięto: {already} już zaimportowanych, {unmatched} bez obu utworów na tej playliście, {same} zwiniętych do tego samego utworu. Kopia bazy: {backup}",
+    },
+    "status.import_none": {
+        "en": "No new comparisons to import ({already} already imported, {unmatched} without both tracks on this playlist, {same} collapsing onto the same track).",
+        "pl": "Brak nowych porównań do importu (już zaimportowane: {already}, bez obu utworów na tej playliście: {unmatched}, zwinięte do tego samego utworu: {same}).",
     },
     "status.reset_marks_error": {
         "en": "⚠ Could not reset removal marks: {detail}",

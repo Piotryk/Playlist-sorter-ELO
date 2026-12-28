@@ -1,6 +1,7 @@
 """Wspolne modele danych (bez zaleznosci od Spotify, GUI i bazy)."""
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional, Tuple
 
 
@@ -22,6 +23,9 @@ class PlaylistItem:
     # Sygnal dostepnosci z playlist_items(market=kraj); nie jest zapisywany w DB.
     is_playable: Optional[bool] = None
     restriction_reason: Optional[str] = None
+    # Klucze alternatywne utworu (np. ID wersji podmienionej przez
+    # relinkowanie Spotify); ulotne, sluza do scalenia historii.
+    alias_track_keys: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -71,3 +75,16 @@ class SyncResult:
     active_count: int
     duplicate_count: int
     total_items: int
+
+
+@dataclass(frozen=True)
+class ComparisonImportResult:
+    """Wynik importu porownan z innych playlist do jednej playlisty."""
+
+    imported: int = 0
+    already_imported: int = 0
+    skipped_unmatched: int = 0
+    skipped_self: int = 0
+    source_playlists: int = 0
+    imported_sources: int = 0
+    backup_path: Optional[Path] = None

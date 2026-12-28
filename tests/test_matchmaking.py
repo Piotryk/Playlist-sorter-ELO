@@ -21,14 +21,22 @@ class _FakeVar:
 class _FakeRoot:
     def __init__(self):
         self.idle_callbacks = []
+        self.focus_path = ""
+        self.tk = SimpleNamespace(call=self._call)
+
+    def _call(self, *args):
+        if args == ("focus",):
+            return self.focus_path
+        raise AssertionError(f"Unexpected Tcl call: {args}")
 
     def after_idle(self, callback):
         self.idle_callbacks.append(callback)
 
     def run_idle(self):
-        pending, self.idle_callbacks = self.idle_callbacks, []
-        for callback in pending:
-            callback()
+        while self.idle_callbacks:
+            pending, self.idle_callbacks = self.idle_callbacks, []
+            for callback in pending:
+                callback()
 
 
 class _FakeSelector:
@@ -37,7 +45,11 @@ class _FakeSelector:
         self.calls = []
         self.unpost_error = unpost_error
         self.selection_clear = Mock()
+        self.pressed = False
         self.tk = SimpleNamespace(call=self._call)
+
+    def instate(self, _states):
+        return self.pressed
 
     def _call(self, *args):
         self.calls.append(args)
@@ -55,6 +67,7 @@ class MatchmakingUiTests(unittest.TestCase):
         app.root = _FakeRoot()
         app.ranking_canvas = Mock()
         app.matchmaking_selector = _FakeSelector()
+        app._matchmaking_click_interaction = False
         app.matchmaking_var = _FakeVar(selected_label)
         app._matchmaking_label_to_key = {
             "Metoda testowa": "test",
@@ -149,6 +162,53 @@ class MatchmakingUiTests(unittest.TestCase):
         app.root.run_idle()
 
         app.container.focus_set.assert_called_once_with()
+
+    def test_clicked_dropdown_closed_without_selection_returns_focus(self):
+        app, _left, _right = self.make_app()
+
+        SortView._on_matchmaking_clicked(app)
+        app.root.focus_path = app.matchmaking_selector._w
+        SortView._on_matchmaking_focus_in(app)
+        app.root.run_idle()
+
+        self.assertFalse(app._matchmaking_click_interaction)
+        app.ranking_canvas.focus_set.assert_called_once_with()
+
+    def test_clicked_dropdown_waits_until_popup_closes_to_return_focus(self):
+        app, _left, _right = self.make_app()
+
+        SortView._on_matchmaking_clicked(app)
+        app.matchmaking_selector.pressed = True
+        app.root.focus_path = ".header.combobox.popdown.f.l"
+        SortView._on_matchmaking_focus_in(app)
+        app.root.run_idle()
+        app.ranking_canvas.focus_set.assert_not_called()
+
+        app.matchmaking_selector.pressed = False
+        app.root.focus_path = app.matchmaking_selector._w
+        SortView._on_matchmaking_focus_in(app)
+        app.root.run_idle()
+        app.ranking_canvas.focus_set.assert_called_once_with()
+
+    def test_clicked_dropdown_does_not_steal_focus_from_other_widget(self):
+        app, _left, _right = self.make_app()
+
+        SortView._on_matchmaking_clicked(app)
+        app.root.focus_path = ".some.other.widget"
+        SortView._on_matchmaking_focus_in(app)
+        app.root.run_idle()
+
+        app.ranking_canvas.focus_set.assert_not_called()
+
+    def test_keyboard_focus_in_matchmaking_does_not_return_focus(self):
+        app, _left, _right = self.make_app()
+        app.root.focus_path = app.matchmaking_selector._w
+
+        SortView._on_matchmaking_focus_in(app)
+        app.root.run_idle()
+
+        self.assertEqual(len(app.root.idle_callbacks), 0)
+        app.ranking_canvas.focus_set.assert_not_called()
 
 
 if __name__ == "__main__":

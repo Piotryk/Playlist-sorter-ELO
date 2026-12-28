@@ -7,13 +7,16 @@ from models import PlaylistItem, Rating
 from repository import Repository
 from ui.sort_view import (
     ACCENT,
+    DEFAULT_WINDOW_WIDTH,
     LOSS,
+    MIN_WINDOW_WIDTH,
     MUTED,
     POSITION_CHANGE_SAME,
     RANKING_CANVAS_WIDTH,
     RANKING_CHANGE_CENTER_X,
     RANKING_ELO_GAMES_GAP,
     RANKING_GAMES_WIDTH,
+    RANKING_MIN_CANVAS_WIDTH,
     RANKING_PADDING_X,
     RANKING_PRESORTED_COVER_X,
     RANKING_PRESORTED_TEXT_MAX_WIDTH,
@@ -25,6 +28,7 @@ from ui.sort_view import (
     TEXT,
     WARN,
     first_artist,
+    fit_ranking_width,
     fit_title_lines,
     format_elo,
     format_ranking_elo,
@@ -34,6 +38,7 @@ from ui.sort_view import (
     ranking_elo_color,
     ranking_elo_games_positions,
     ranking_position_change,
+    ranking_text_max_width,
     sanitize_title,
 )
 
@@ -303,7 +308,10 @@ class RankingRenderTest(unittest.TestCase):
         def measure(text):
             return len(text) * 4
 
-        text = "Bardzo długi artysta - Bardzo długi tytuł utworu"
+        text = (
+            "Bardzo długi artysta - Bardzo długi tytuł utworu "
+            "do sprawdzenia skracania w rankingu"
+        )
         default_fitted = fit_title_lines(
             text,
             RANKING_TEXT_MAX_WIDTH,
@@ -318,8 +326,9 @@ class RankingRenderTest(unittest.TestCase):
             max_lines=1,
             ellipsis="…",
         )
-        self.assertLess(len(presorted_fitted), len(default_fitted))
+        self.assertTrue(default_fitted.endswith("…"))
         self.assertTrue(presorted_fitted.endswith("…"))
+        self.assertLess(len(presorted_fitted), len(default_fitted))
         self.assertLessEqual(
             measure(presorted_fitted), RANKING_PRESORTED_TEXT_MAX_WIDTH
         )
@@ -327,6 +336,212 @@ class RankingRenderTest(unittest.TestCase):
             RANKING_PRESORTED_COVER_X + 16 + 8,
             RANKING_PRESORTED_TEXT_X,
         )
+
+    def test_narrow_ranking_width_reduces_text_space_without_moving_columns(self):
+        narrow_width = RANKING_MIN_CANVAS_WIDTH
+        default_text = ranking_text_max_width(RANKING_CANVAS_WIDTH, False)
+        narrow_text = ranking_text_max_width(narrow_width, False)
+        narrow_presorted_text = ranking_text_max_width(narrow_width, True)
+
+        self.assertEqual(default_text, RANKING_TEXT_MAX_WIDTH)
+        self.assertEqual(
+            ranking_text_max_width(RANKING_CANVAS_WIDTH, True),
+            RANKING_PRESORTED_TEXT_MAX_WIDTH,
+        )
+        self.assertEqual(
+            RANKING_TEXT_MAX_WIDTH - narrow_text,
+            RANKING_CANVAS_WIDTH - narrow_width,
+        )
+        self.assertEqual(
+            narrow_text - narrow_presorted_text,
+            RANKING_PRESORTED_TEXT_X - RANKING_TEXT_X,
+        )
+        self.assertGreater(narrow_presorted_text, 0)
+
+        def measure(text):
+            return len(text) * 8
+
+        elo_left, elo_right, games_left, games_right = (
+            ranking_elo_games_positions(
+                "1520", "(10)", measure, canvas_width=narrow_width
+            )
+        )
+        self.assertEqual(
+            games_left + RANKING_GAMES_WIDTH,
+            narrow_width - RANKING_PADDING_X,
+        )
+        self.assertEqual(games_left - elo_right, RANKING_ELO_GAMES_GAP)
+        self.assertGreater(elo_left, RANKING_TEXT_X + narrow_text)
+        self.assertLessEqual(games_right, narrow_width - RANKING_PADDING_X)
+
+    def test_narrow_ranking_render_truncates_title_and_keeps_elo_and_selection_inside(self):
+        narrow_width = RANKING_MIN_CANVAS_WIDTH
+        long_track = Rating(
+            **{
+                **make_track(1520.0, games=10, rating_key="A").__dict__,
+                "name": (
+                    "Bardzo długi tytuł utworu do sprawdzenia skracania "
+                    "w węższej kolumnie rankingu"
+                ),
+            }
+        )
+        tracks = [long_track, make_track(1510.0, games=10, rating_key="B")]
+        canvas = Mock()
+        canvas.yview.return_value = (0.0, 1.0)
+        canvas.winfo_height.return_value = 400
+        font = Mock()
+        font.measure.side_effect = lambda text: len(text) * 8
+        repo = SimpleNamespace(
+            get_ranked_tracks=Mock(return_value=tracks),
+            get_playlist_rating_mode=Mock(return_value="default"),
+        )
+        view = object.__new__(SortView)
+        view.ranking_canvas = canvas
+        view.ranking_header_canvas = Mock()
+        view._ranking_canvas_width = narrow_width
+        view.language = "pl"
+        view._ranking_tracks = []
+        view._ranking_copy_rows = []
+        view._ranking_selection_start = None
+        view._ranking_selection_end = None
+        view._ranking_highlights = {}
+        view._ranking_photo_items = {}
+        view._ranking_font = font
+        view._ranking_elo_font = font
+        view._ranking_change_font = font
+        view._small_font = font
+        view._mini_photos = {}
+        view._mini_placeholder_photo = Mock(return_value=object())
+        view._queue_mini_cover = Mock()
+        view._update_ranking_scrollregion = Mock()
+        view.session = SimpleNamespace(
+            repo=repo,
+            playlist_id="PL",
+            left=None,
+            right=None,
+            elo_config=SimpleNamespace(initial_rating=1500.0),
+        )
+
+        SortView._render_ranking(view)
+
+        label_text = {}
+        elo_x = {}
+        games_x = {}
+        for call in canvas.create_text.call_args_list:
+            tags = call.kwargs.get("tags") or ()
+            key = next((tag[4:] for tag in tags if tag.startswith("key:")), None)
+            if "ranking_label" in tags:
+                label_text[key] = call.kwargs["text"]
+            elif "ranking_elo" in tags:
+                elo_x[key] = call.args[0]
+            elif "ranking_games" in tags:
+                games_x[key] = call.args[0]
+
+        max_text = ranking_text_max_width(narrow_width, False)
+        fitted = label_text["A"]
+        self.assertTrue(fitted.endswith("…"))
+        self.assertLessEqual(font.measure(fitted), max_text)
+        self.assertEqual(
+            games_x["A"], narrow_width - RANKING_PADDING_X - RANKING_GAMES_WIDTH
+        )
+        self.assertEqual(games_x["A"] - elo_x["A"], RANKING_ELO_GAMES_GAP)
+        self.assertEqual(view._ranking_copy_rows[0]["label_x"], RANKING_TEXT_X)
+
+        header_canvas = view.ranking_header_canvas
+        header_calls = {
+            call.kwargs.get("tags")[1]: call
+            for call in header_canvas.create_text.call_args_list
+        }
+        self.assertEqual(
+            header_calls["ranking_elo_header"].args[0],
+            narrow_width - RANKING_PADDING_X,
+        )
+
+        view._ranking_selection_start = (0, 0)
+        view._ranking_selection_end = (0, 1)
+        SortView._draw_ranking_selection(view)
+        rect_args, _rect_kwargs = canvas.create_rectangle.call_args
+        self.assertEqual(rect_args[0], RANKING_TEXT_X - 3)
+        self.assertEqual(rect_args[2], narrow_width - 2)
+
+
+class ResponsiveRankingResizeTest(unittest.TestCase):
+    def test_fit_ranking_width_keeps_defaults_and_shrinks_to_minimum(self):
+        self.assertEqual(
+            fit_ranking_width(DEFAULT_WINDOW_WIDTH), RANKING_CANVAS_WIDTH
+        )
+        self.assertEqual(
+            fit_ranking_width(DEFAULT_WINDOW_WIDTH + 400), RANKING_CANVAS_WIDTH
+        )
+        self.assertEqual(
+            fit_ranking_width(MIN_WINDOW_WIDTH), RANKING_MIN_CANVAS_WIDTH
+        )
+        self.assertEqual(
+            fit_ranking_width(MIN_WINDOW_WIDTH - 100), RANKING_MIN_CANVAS_WIDTH
+        )
+        self.assertEqual(fit_ranking_width(1360), 368)
+        widths = [fit_ranking_width(w) for w in range(1200, 1581, 20)]
+        self.assertEqual(widths, sorted(widths))
+        self.assertTrue(all(RANKING_MIN_CANVAS_WIDTH <= w <= RANKING_CANVAS_WIDTH for w in widths))
+
+    def test_container_configure_schedules_single_debounced_resize(self):
+        view = object.__new__(SortView)
+        view._shutdown = False
+        view._ranking_canvas_width = RANKING_CANVAS_WIDTH
+        view._pending_ranking_width = RANKING_CANVAS_WIDTH
+        view._ranking_resize_job = None
+        view.root = Mock()
+        view.root.after.return_value = "job"
+
+        SortView._on_container_configure(
+            view, SimpleNamespace(width=MIN_WINDOW_WIDTH)
+        )
+        self.assertEqual(view._pending_ranking_width, RANKING_MIN_CANVAS_WIDTH)
+        view.root.after.assert_called_once()
+        self.assertEqual(view._ranking_resize_job, "job")
+
+        SortView._on_container_configure(view, SimpleNamespace(width=1360))
+        self.assertEqual(view._pending_ranking_width, 368)
+        self.assertEqual(view.root.after.call_count, 1)
+
+    def test_apply_responsive_ranking_width_configures_canvases_and_rerenders(self):
+        view = object.__new__(SortView)
+        view._shutdown = False
+        view._ranking_resize_job = "job"
+        view._ranking_canvas_width = RANKING_CANVAS_WIDTH
+        view._pending_ranking_width = RANKING_MIN_CANVAS_WIDTH
+        view.ranking_canvas = Mock()
+        view.ranking_header_canvas = Mock()
+        view._render_ranking = Mock()
+
+        SortView._apply_responsive_ranking_width(view)
+
+        self.assertIsNone(view._ranking_resize_job)
+        self.assertEqual(view._ranking_canvas_width, RANKING_MIN_CANVAS_WIDTH)
+        view.ranking_canvas.configure.assert_called_once_with(
+            width=RANKING_MIN_CANVAS_WIDTH
+        )
+        view.ranking_header_canvas.configure.assert_called_once_with(
+            width=RANKING_MIN_CANVAS_WIDTH
+        )
+        view._render_ranking.assert_called_once_with()
+
+    def test_apply_does_nothing_when_ranking_width_is_unchanged(self):
+        view = object.__new__(SortView)
+        view._shutdown = False
+        view._ranking_resize_job = "job"
+        view._ranking_canvas_width = RANKING_CANVAS_WIDTH
+        view._pending_ranking_width = RANKING_CANVAS_WIDTH
+        view.ranking_canvas = Mock()
+        view.ranking_header_canvas = Mock()
+        view._render_ranking = Mock()
+
+        SortView._apply_responsive_ranking_width(view)
+
+        self.assertIsNone(view._ranking_resize_job)
+        view.ranking_canvas.configure.assert_not_called()
+        view.ranking_header_canvas.configure.assert_not_called()
+        view._render_ranking.assert_not_called()
 
 
 class RepositoryRankingTest(unittest.TestCase):

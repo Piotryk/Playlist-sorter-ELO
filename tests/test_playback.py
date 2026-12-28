@@ -378,6 +378,55 @@ class SpotifyServicePlaybackTest(unittest.TestCase):
             ],
         )
 
+    def test_fetch_playlist_relink_uses_original_uri_for_playback_offset(self):
+        class RelinkClient(FakeClient):
+            def playlist(self, playlist_id):
+                return {"name": "Lista", "snapshot_id": "S", "tracks": {"total": 1}}
+
+            def playlist_items(self, playlist_id, **kwargs):
+                return {
+                    "items": [
+                        {
+                            "track": {
+                                "id": "RELINKED",
+                                "uri": "spotify:track:RELINKED",
+                                "name": "Song",
+                                "artists": [{"name": "Artist"}],
+                                "duration_ms": 200000,
+                                "linked_from": {
+                                    "id": "ORIGINAL",
+                                    "uri": "spotify:track:ORIGINAL",
+                                },
+                                "is_playable": True,
+                            }
+                        }
+                    ],
+                    "next": None,
+                    "total": 1,
+                }
+
+        client = RelinkClient()
+        service = make_service(client)
+        data = service.fetch_playlist("PL1")
+        item = data.items[0]
+        self.assertEqual(item.track_key, "ORIGINAL")
+        self.assertEqual(item.uri, "spotify:track:ORIGINAL")
+        self.assertEqual(item.alias_track_keys, ("RELINKED",))
+
+        service.play_track("PL1", item.uri, "dev1", 1000)
+        self.assertEqual(
+            client.start_calls,
+            [
+                {
+                    "device_id": "dev1",
+                    "context_uri": "spotify:playlist:PL1",
+                    "offset": {"uri": "spotify:track:ORIGINAL"},
+                    "position_ms": 1000,
+                }
+            ],
+        )
+        self.assertEqual(client.track_calls, [])
+
     def test_play_track_blocks_market_unavailable_track_with_reason(self):
         client = FakeClient(
             track_payloads={

@@ -162,12 +162,14 @@ class FakePublishService:
         self.snapshot = snapshot
         self.apply = apply
         self.fetch_calls = []
+        self.fetch_kwargs = []
         self.reorder_calls = []
         self.remove_calls = []
         self.fail_at_call = None
 
-    def fetch_playlist(self, playlist_id):
+    def fetch_playlist(self, playlist_id, **kwargs):
         self.fetch_calls.append(playlist_id)
+        self.fetch_kwargs.append(kwargs)
         return PlaylistData(
             playlist_id=playlist_id,
             name="Testy",
@@ -393,8 +395,8 @@ class PublisherTest(unittest.TestCase):
         items = [make_item(0, "C"), make_item(1, "A"), make_item(2, "B")]
 
         class ShrinkingReadbackService(FakePublishService):
-            def fetch_playlist(self, playlist_id):
-                data = super().fetch_playlist(playlist_id)
+            def fetch_playlist(self, playlist_id, **kwargs):
+                data = super().fetch_playlist(playlist_id, **kwargs)
                 if len(self.fetch_calls) >= 2:
                     return PlaylistData(
                         data.playlist_id,
@@ -461,6 +463,37 @@ class PublisherTest(unittest.TestCase):
         rating = self.repo.get_track_rating(self.playlist_id, "NEW")
         self.assertEqual(rating.rating, 1500.0)
         self.assertEqual(rating.games, 0)
+
+
+    def test_publisher_forwards_duplicate_and_cleanup_options(self):
+        items = [make_item(0, "A")]
+        service = FakePublishService(items)
+        self.repo.sync_playlist(
+            self.playlist_id,
+            "Testy",
+            [make_item(0, "A"), make_item(1, "B")],
+            snapshot_id="s0",
+        )
+        publisher = Publisher(
+            service,
+            self.repo,
+            self.playlist_id,
+            match_duplicates_by_name=False,
+            remove_missing=True,
+        )
+
+        result = publisher.publish()
+
+        self.assertTrue(result.verified)
+        self.assertEqual(
+            service.fetch_kwargs,
+            [
+                {"match_duplicates_by_name": False},
+                {"match_duplicates_by_name": False},
+            ],
+        )
+        self.assertEqual(result.sync.removed_keys, ("B",))
+        self.assertIsNone(self.repo.get_track_rating(self.playlist_id, "B"))
 
 
 class TranslatePublishErrorTest(unittest.TestCase):

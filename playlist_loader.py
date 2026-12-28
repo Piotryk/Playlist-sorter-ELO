@@ -39,6 +39,8 @@ def load_playlist(
     presorted: bool,
     initial_rating: float = INITIAL_RATING,
     on_progress: Optional[Callable[[int, Optional[int]], None]] = None,
+    group_duplicates_by_name: bool = True,
+    remove_missing: bool = False,
 ) -> Tuple[PlaylistData, bool]:
     """Pobiera playliste, synchronizuje ja i stosuje seed tylko przy 0 porownan.
 
@@ -46,16 +48,22 @@ def load_playlist(
     jakiekolwiek porownanie, zaznaczony checkbox jest ignorowany: ratingi z
     bazy zostaja nietkniete, a tryb startowy sie nie zmienia.
     """
-    data = service.fetch_playlist(playlist_id, on_progress=on_progress)
+    had_history = repo.get_comparison_count(playlist_id) > 0
+    data = service.fetch_playlist(
+        playlist_id,
+        on_progress=on_progress,
+        match_duplicates_by_name=bool(group_duplicates_by_name),
+    )
     repo.sync_playlist(
         playlist_id=playlist_id,
         name=data.name,
         items=data.items,
         snapshot_id=data.snapshot_id,
         initial_rating=initial_rating,
+        remove_missing=bool(remove_missing),
     )
     seeded = False
-    if repo.get_comparison_count(playlist_id) == 0:
+    if not had_history and repo.get_comparison_count(playlist_id) == 0:
         repo.initialize_playlist_ratings(
             playlist_id,
             presorted=bool(presorted),
