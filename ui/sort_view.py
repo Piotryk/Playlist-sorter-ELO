@@ -2477,7 +2477,7 @@ class SortView:
         duration_ms = getattr(track, "duration_ms", 0)
         if duration_ms is None or duration_ms <= 0:
             return 0
-        return int(duration_ms) // 4
+        return int(duration_ms * 0.27) # 27% procent bo tak. TODO:  przenieść do defaults
 
     def _play_quarter(self, side: str) -> None:
         track = self.session.left if side == "left" else self.session.right
