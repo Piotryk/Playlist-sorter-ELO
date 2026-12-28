@@ -232,6 +232,44 @@ class MatcherTest(unittest.TestCase):
         pair = self.choose(candidates)
         self.assertEqual(set(pair), {"A", "B"})
 
+    def test_pair_with_fewest_games_wins_over_closer_rating(self):
+        candidates = [
+            PairCandidate("A", 1500, 10),
+            PairCandidate("B", 1505, 10),
+            PairCandidate("C", 1700, 9),
+        ]
+        for seed in range(10):
+            with self.subTest(seed=seed):
+                pair = self.choose(candidates, seed=seed)
+                self.assertIn("C", pair)
+                self.assertEqual(set(pair), {"B", "C"})
+
+    def test_fewer_games_wins_over_unplayed_pair(self):
+        candidates = [
+            PairCandidate("A", 1500, 10),
+            PairCandidate("B", 1505, 10),
+            PairCandidate("C", 1700, 9),
+        ]
+        counts = {
+            norm("A", "B"): 0,
+            norm("B", "C"): 2,
+            norm("A", "C"): 5,
+        }
+        pair = self.choose(candidates, counts=counts, lookahead=2)
+        self.assertIn("C", pair)
+        self.assertEqual(set(pair), {"B", "C"})
+
+    def test_equal_game_total_prefers_closer_rating(self):
+        candidates = [
+            PairCandidate("A", 1595, 10),
+            PairCandidate("B", 1600, 10),
+            PairCandidate("C", 1610, 9),
+            PairCandidate("D", 1650, 10),
+        ]
+        # Pary z C maja sume gier 19 (B-C blizej ratingiem niz C-D), a A-B ma 20.
+        pair = self.choose(candidates, seed=3, lookahead=1)
+        self.assertEqual(set(pair), {"B", "C"})
+
     def test_prefers_unplayed_pair_even_if_slightly_farther(self):
         candidates = [
             PairCandidate("A", 1500, 0),

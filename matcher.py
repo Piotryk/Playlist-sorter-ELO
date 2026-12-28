@@ -62,7 +62,12 @@ def _choose_balanced_pair(
     lookahead: int = 2,
     exclude_pair: Optional[Pair] = None,
 ) -> Optional[Pair]:
-    """Zwraca pare (lewy, prawy) albo None, gdy jest mniej niz 2 utwory."""
+    """Zwraca pare (lewy, prawy) albo None, gdy jest mniej niz 2 utwory.
+
+    Kolejnosc wyboru: najpierw najmniejsza laczna liczba gier pary (suma gier
+    obu utworow), potem najmniejsza liczba wczesniejszych porownan pary,
+    na koncu najmniejsza roznica ratingu.
+    """
     rng = rng or random.Random()
 
     unique: Dict[str, PairCandidate] = {}
@@ -85,7 +90,7 @@ def _choose_balanced_pair(
     pool.sort(key=lambda c: c.rating)
 
     lookahead = max(1, int(lookahead))
-    raw_pairs: List[Tuple[PairCandidate, PairCandidate, Pair, float]] = []
+    raw_pairs: List[Tuple[PairCandidate, PairCandidate, Pair, float, int]] = []
     seen = set()
     for i in range(len(pool)):
         for step in range(1, lookahead + 1):
@@ -97,7 +102,9 @@ def _choose_balanced_pair(
             if normalized in seen:
                 continue
             seen.add(normalized)
-            raw_pairs.append((a, b, normalized, abs(a.rating - b.rating)))
+            raw_pairs.append(
+                (a, b, normalized, abs(a.rating - b.rating), a.games + b.games)
+            )
 
     if exclude_pair is not None:
         excluded = _normalize_pair(exclude_pair[0], exclude_pair[1])
@@ -112,12 +119,19 @@ def _choose_balanced_pair(
     if pair_count_provider is not None:
         counts = pair_count_provider([p[2] for p in raw_pairs]) or {}
 
-    min_count = min(int(counts.get(p[2], 0)) for p in raw_pairs)
-    at_min_count = [p for p in raw_pairs if int(counts.get(p[2], 0)) == min_count]
+    # Najpierw laczna liczba gier pary (utwor z mniejsza liczba gier nie moze
+    # przegrac z para dwoch utworow z wieksza liczba gier), potem unikanie
+    # powtorek, a na koncu bliskosc ratingu.
+    min_total_games = min(p[4] for p in raw_pairs)
+    at_min_games = [p for p in raw_pairs if p[4] == min_total_games]
+    min_count = min(int(counts.get(p[2], 0)) for p in at_min_games)
+    at_min_count = [
+        p for p in at_min_games if int(counts.get(p[2], 0)) == min_count
+    ]
     min_diff = min(p[3] for p in at_min_count)
     best = [p for p in at_min_count if p[3] <= min_diff + 1e-9]
 
-    a, b, _, _ = rng.choice(best)
+    a, b, _, _, _ = rng.choice(best)
     if rng.random() < 0.5:
         return (b.track_key, a.track_key)
     return (a.track_key, b.track_key)
@@ -343,6 +357,12 @@ def _focus_probabilities_cached(
     fraction: float,
     share: float,
 ) -> Tuple[float, ...]:
+    if mode == "bottom":
+        # Dokładne lustrzane odbicie top: osobne rozwiązywanie decay dawało
+        # różnice na poziomie zaokrągleń float i łamało symetrię.
+        return tuple(
+            reversed(_focus_probabilities_cached(count, "top", fraction, share))
+        )
     decay = _solve_focus_decay(count, mode, fraction, share)
     weights = _focus_raw_weights(count, mode, decay)
     total = sum(weights)

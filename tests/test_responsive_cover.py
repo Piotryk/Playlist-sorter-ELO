@@ -5,6 +5,7 @@ from unittest.mock import Mock, call
 from ui.sort_view import (
     CARD_ELO_BOTTOM_PAD,
     CARD_PLAY_ROW_TOP_PAD,
+    CARD_VOTE_BUTTON_PAD_Y,
     DEFAULT_WINDOW_HEIGHT,
     DEFAULT_WINDOW_WIDTH,
     MIN_CARD_COVER_SIZE,
@@ -36,7 +37,7 @@ class CoverSizingTest(unittest.TestCase):
             fit_window_size(1920, 1080),
             (DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
         )
-        self.assertEqual(fit_window_size(1366, 768), (1342, 668))
+        self.assertEqual(fit_window_size(1366, 768), (1342, 680))
 
     def test_window_never_shrinks_below_minimum(self):
         self.assertEqual(
@@ -80,9 +81,40 @@ class ResponsiveCoverTest(unittest.TestCase):
         view.cards = {"left": card}
         view.img_size = 300
         view._base_img_size = 300
-        chrome = sum(heights.values()) + CARD_ELO_BOTTOM_PAD + CARD_PLAY_ROW_TOP_PAD
+        chrome = (
+            sum(heights.values())
+            + CARD_ELO_BOTTOM_PAD
+            + CARD_PLAY_ROW_TOP_PAD
+            + 2 * CARD_VOTE_BUTTON_PAD_Y
+        )
         expected = fit_cover_size(299, 454, chrome, 300, MIN_CARD_COVER_SIZE)
         self.assertEqual(SortView._responsive_cover_size(view), expected)
+
+    def test_responsive_cover_chrome_includes_vote_button_vertical_padding(self):
+        heights = {
+            "header_row": 23,
+            "title": 62,
+            "artist": 23,
+            "meta": 21,
+            "elo": 21,
+            "button": 37,
+            "play_row": 25,
+        }
+        card = {
+            "inner": SimpleNamespace(
+                winfo_width=lambda: 400,
+                winfo_height=lambda: 454,
+            )
+        }
+        for key, height in heights.items():
+            card[key] = self._fake_widget(height)
+        view = object.__new__(SortView)
+        view.cards = {"left": card}
+        view.img_size = 300
+        view._base_img_size = 300
+        # 227 px stalych elementow (w tym 10 px pionowych padow przycisku glosu)
+        # zostawia 227 px na okladke przy wewnetrznej wysokosci karty 454 px.
+        self.assertEqual(SortView._responsive_cover_size(view), 227)
 
     def test_apply_resize_updates_size_clears_cache_and_reloads_cards(self):
         view = object.__new__(SortView)

@@ -13,7 +13,13 @@ from typing import Callable, Dict, List, Mapping, Optional, Tuple
 from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageTk
 
 from covers import CoverCache
-from defaults import SEED_MIN_RATING, TITLE_SANITIZE_DASHES, TITLE_SANITIZE_WORDS
+from defaults import (
+    PLAY_QUARTER_START_PERCENT,
+    SEED_MIN_RATING,
+    TITLE_SANITIZE_DASHES,
+    TITLE_SANITIZE_WORDS,
+)
+from elo import round_rating
 from local_files import is_local_file_track
 from matcher import get_matchmaking_method, get_matchmaking_methods
 from playback import PlaybackController, PlaybackError
@@ -62,7 +68,8 @@ TITLE_MAX_LINES = 2
 TITLE_ELLIPSIS = "[...]"
 # Dwie linijki tytulu musza zmiescic sie w karcie razem z przyciskami playbacku.
 DEFAULT_WINDOW_HEIGHT = 880
-MIN_WINDOW_HEIGHT = 660
+# Minimum miesci karte z okladka MIN_CARD_COVER_SIZE i calym rzedem playbacku.
+MIN_WINDOW_HEIGHT = 680
 # Okładka na karcie sortowania kurczy sie razem z oknem (maks. z config.IMG_SIZE).
 MIN_CARD_COVER_SIZE = 96
 CARD_COVER_RESIZE_DELAY_MS = 60
@@ -145,6 +152,7 @@ MIN_WINDOW_WIDTH = 1240
 # Pionowe odstepy stalych wierszy karty (bez okladki), liczone przy skalowaniu.
 CARD_ELO_BOTTOM_PAD = 3
 CARD_PLAY_ROW_TOP_PAD = 2
+CARD_VOTE_BUTTON_PAD_Y = 5
 
 
 def fit_ranking_width(window_width: int) -> int:
@@ -210,11 +218,7 @@ def format_duration(duration_ms: int) -> str:
 
 def format_elo(rating: float) -> str:
     """ELO do prezentacji w UI: liczba calkowita (obliczenia zostaja float)."""
-    value = float(rating)
-    rounded = int(value + 0.5) if value >= 0 else int(value - 0.5)
-    if rounded == 0:
-        rounded = 0
-    return str(rounded)
+    return str(round_rating(rating))
 
 
 def format_progress_percent(percent: float) -> str:
@@ -1109,7 +1113,11 @@ class SortView:
             style="Vote.TButton",
             command=lambda: self._vote(side),
         )
-        button.grid(row=7, column=0, pady=(5, 5))
+        button.grid(
+            row=7,
+            column=0,
+            pady=(CARD_VOTE_BUTTON_PAD_Y, CARD_VOTE_BUTTON_PAD_Y),
+        )
 
         play_row = tk.Frame(inner, bg=CARD_BG)
         play_row.grid(row=8, column=0, pady=(CARD_PLAY_ROW_TOP_PAD, 0))
@@ -2188,7 +2196,11 @@ class SortView:
         if inner_width <= 1 or inner_height <= 1:
             return self.img_size
         chrome_height = sum(int(widget.winfo_reqheight()) for widget in fixed_widgets)
-        chrome_height += CARD_ELO_BOTTOM_PAD + CARD_PLAY_ROW_TOP_PAD
+        chrome_height += (
+            CARD_ELO_BOTTOM_PAD
+            + CARD_PLAY_ROW_TOP_PAD
+            + 2 * CARD_VOTE_BUTTON_PAD_Y
+        )
         return fit_cover_size(
             inner_width,
             inner_height,
@@ -2448,6 +2460,16 @@ class SortView:
                 return availability[key] is False
         return False
 
+    def _has_available_playback(self, track) -> bool:
+        """True, gdy utwor ma zrodlo mozliwe do odtworzenia przez Spotify."""
+        if track is None:
+            return False
+        if bool(getattr(track, "is_local", False)):
+            return False
+        if not getattr(track, "uri", None):
+            return False
+        return not self._is_track_unavailable(track)
+
     def _show_unavailable_warning(self, auto_warning: bool = False) -> None:
         self._set_playback_status(
             f"⚠ {playback_error_text('unavailable', '', self.language)}",
@@ -2477,7 +2499,7 @@ class SortView:
         duration_ms = getattr(track, "duration_ms", 0)
         if duration_ms is None or duration_ms <= 0:
             return 0
-        return int(duration_ms * 0.27) # 27% procent bo tak. TODO:  przenieść do defaults
+        return (int(duration_ms) * PLAY_QUARTER_START_PERCENT) // 100
 
     def _play_quarter(self, side: str) -> None:
         track = self.session.left if side == "left" else self.session.right
@@ -3199,8 +3221,14 @@ class SortView:
                 meta = local_label + (f" • {meta}" if track.duration_ms else "")
             meta_color = MUTED
         card["meta"].configure(text=meta, fg=meta_color)
+        elo_text, games_text = format_ranking_elo_parts(track)
         card["elo"].configure(
-            text=tr("sort.card_elo", self.language, rating=format_elo(track.rating))
+            text=tr(
+                "sort.card_elo",
+                self.language,
+                rating=elo_text,
+                games=games_text,
+            )
         )
         card["button"].configure(
             text=f"{arrow}  {tr('sort.vote', self.language)} ({key_hint})",
@@ -3222,9 +3250,7 @@ class SortView:
         )
         playable = (
             self.playback is not None
-            and not track.is_local
-            and bool(track.uri)
-            and not unavailable
+            and self._has_available_playback(track)
         )
         card["play0"].configure(state="normal" if playable else "disabled")
         card["play_quarter"].configure(
@@ -3446,6 +3472,12 @@ class SortView:
             )
             self.ready_label.configure(fg=TEXT)
 
+        active_tracks = getattr(self.session, "active_tracks", ())
+        inactive_count = sum(
+            1
+            for track in active_tracks
+            if not self._has_available_playback(track)
+        )
         self.stats_text_var.set(
             tr(
                 "progress.stats",
@@ -3453,6 +3485,7 @@ class SortView:
                 votes=progress.votes,
                 active=progress.active_count,
                 local=progress.local_count,
+                inactive=inactive_count,
             )
         )
         has_pair = self.session.left is not None and self.session.right is not None

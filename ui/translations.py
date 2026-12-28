@@ -168,7 +168,10 @@ _TEXTS = {
         "pl": "Zaznacz do usunięcia",
     },
     "sort.vote": {"en": "Choose", "pl": "Wybieram"},
-    "sort.card_elo": {"en": "Current ELO: {rating}", "pl": "Obecne ELO: {rating}"},
+    "sort.card_elo": {
+        "en": "Current ELO: {rating} {games}",
+        "pl": "Obecne ELO: {rating} {games}",
+    },
     "sort.play_start": {"en": "▶  From 0:00 ({shortcut})", "pl": "▶  Od 0:00 ({shortcut})"},
     "sort.play_quarter": {"en": "▶  From ¼ ({shortcut})", "pl": "▶  Od ¼ ({shortcut})"},
     "sort.play_minute": {"en": "▶  From 1:00 ({shortcut})", "pl": "▶  Od 1:00 ({shortcut})"},
@@ -252,8 +255,8 @@ _TEXTS = {
         "pl": "Zbieranie porównań — wybierz utwór, który bardziej Ci się podoba.",
     },
     "progress.stats": {
-        "en": "Comparisons: {votes} • active tracks: {active} • local files: {local}",
-        "pl": "Porównania: {votes} • aktywne utwory: {active} • pliki lokalne: {local}",
+        "en": "Comparisons: {votes} • active tracks: {active} • local files: {local} • inactive: {inactive}",
+        "pl": "Porównania: {votes} • aktywne utwory: {active} • pliki lokalne: {local} • nieaktywne: {inactive}",
     },
     "progress.header": {
         "en": "Playlist ID: {playlist_id} • {active} tracks • {votes} comparisons",

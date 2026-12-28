@@ -97,6 +97,11 @@ class SortSession:
         self.progress = Progress(0, 0, self.elo_config.min_games, 0, 0, 0.0, False)
         self.reload()
 
+    @property
+    def active_tracks(self) -> Tuple[Rating, ...]:
+        """Kopia aktualnej listy aktywnych primary (duplikaty zwinięte)."""
+        return tuple(self._tracks)
+
     def reload(self) -> None:
         """Wczytuje aktywny stan z bazy i wybiera pierwsza pare (bez wykluczen)."""
         self._matchmaking_state.reset_tournament()

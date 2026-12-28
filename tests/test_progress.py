@@ -168,6 +168,7 @@ class ProgressCalculationTest(unittest.TestCase):
         self.assertEqual(progress.games_floor, 0)
         self.assertAlmostEqual(progress.percent, 50.0)
         self.assertFalse(progress.ready)
+        self.assertEqual({t.track_key for t in session.active_tracks}, {"A", "B"})
 
 
 class ProgressUiTest(unittest.TestCase):
@@ -229,6 +230,86 @@ class ProgressUiTest(unittest.TestCase):
         self.assertIn("min. gier: 3", view.progress_text_var.value)
         view.draw_button.configure.assert_called_once_with(state="normal")
         view._update_publish_button.assert_called_once_with()
+
+    def test_update_controls_counts_tracks_without_available_playback(self):
+        progress = Progress(
+            active_count=5,
+            votes=5,
+            min_games=10,
+            games_floor=3,
+            ready_count=2,
+            percent=62.5,
+            ready=False,
+            local_count=1,
+        )
+        view = self._make_view(progress)
+        view.track_availability = {"T2": False, "T5": False}
+        view.session.active_tracks = [
+            SimpleNamespace(
+                track_key="T1",
+                track_id="T1",
+                uri="spotify:track:T1",
+                artists="Artist",
+                is_local=False,
+            ),
+            # Niedostepny w rynku Spotify (is_playable=False).
+            SimpleNamespace(
+                track_key="T2",
+                track_id="T2",
+                uri="spotify:track:T2",
+                artists="Artist",
+                is_local=False,
+            ),
+            # Klasyczny plik lokalny.
+            SimpleNamespace(
+                track_key="L1",
+                track_id=None,
+                uri="spotify:local:A:B:C:10",
+                artists="Artist",
+                is_local=True,
+            ),
+            # Brak URI do odtworzenia.
+            SimpleNamespace(
+                track_key="T4",
+                track_id="T4",
+                uri=None,
+                artists="Artist",
+                is_local=False,
+            ),
+            # Wspolczesny plik "Local Files" (odcinek) jest odtwarzalny.
+            SimpleNamespace(
+                track_key="EP1",
+                track_id="EP1",
+                uri="spotify:episode:EP1",
+                artists="Local Files",
+                is_local=False,
+            ),
+        ]
+
+        SortView._update_controls(view)
+
+        stats = view.stats_text_var.value
+        self.assertIn("Porównania: 5", stats)
+        self.assertIn("aktywne utwory: 5", stats)
+        self.assertIn("pliki lokalne: 1", stats)
+        self.assertTrue(stats.endswith("• nieaktywne: 3"))
+
+    def test_update_controls_stats_in_english(self):
+        progress = Progress(
+            active_count=2,
+            votes=1,
+            min_games=10,
+            games_floor=0,
+            ready_count=0,
+            percent=5.0,
+            ready=False,
+        )
+        view = self._make_view(progress)
+        view.language = "en"
+
+        SortView._update_controls(view)
+
+        self.assertTrue(view.stats_text_var.value.endswith("• inactive: 0"))
 
     def test_update_controls_clamps_progress_percent_to_0_100(self):
         for raw, expected_value, expected_text in (

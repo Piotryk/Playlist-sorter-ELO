@@ -6,6 +6,9 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from defaults import (
+    DRAW_K_MULTIPLIER,
+    DRAW_MIN_CHANGE,
+    DRAW_MIN_RATING_DIFF,
     INITIAL_RATING,
     K_MID,
     K_OLD,
@@ -71,6 +74,9 @@ ELO_CONFIG = EloConfig(
     k_old=K_OLD,
     young_until=YOUNG_UNTIL,
     mid_until=MID_UNTIL,
+    draw_k_multiplier=DRAW_K_MULTIPLIER,
+    draw_min_rating_diff=DRAW_MIN_RATING_DIFF,
+    draw_min_change=DRAW_MIN_CHANGE,
 )
 
 # UI

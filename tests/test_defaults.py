@@ -15,6 +15,9 @@ class DefaultsTest(unittest.TestCase):
         self.assertEqual(config.k_old, defaults.K_OLD)
         self.assertEqual(config.young_until, defaults.YOUNG_UNTIL)
         self.assertEqual(config.mid_until, defaults.MID_UNTIL)
+        self.assertEqual(config.draw_k_multiplier, defaults.DRAW_K_MULTIPLIER)
+        self.assertEqual(config.draw_min_rating_diff, defaults.DRAW_MIN_RATING_DIFF)
+        self.assertEqual(config.draw_min_change, defaults.DRAW_MIN_CHANGE)
 
     def test_seeding_clamps_only_at_seed_floor(self):
         ratings = position_ratings(["A", "B", "C", "D", "E"], initial_rating=1.0)

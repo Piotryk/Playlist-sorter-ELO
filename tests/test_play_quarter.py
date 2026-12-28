@@ -2,6 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from defaults import PLAY_QUARTER_START_PERCENT
 from matcher import get_matchmaking_methods
 from ui.sort_view import SortView
 
@@ -78,11 +79,18 @@ def _card():
 
 
 class QuarterPositionTests(unittest.TestCase):
-    def test_quarter_position_is_floor_of_duration_divided_by_four(self):
-        self.assertEqual(SortView._quarter_position_ms(_track(duration_ms=200000)), 50000)
-        self.assertEqual(SortView._quarter_position_ms(_track(duration_ms=200001)), 50000)
-        self.assertEqual(SortView._quarter_position_ms(_track(duration_ms=18500)), 4625)
+    def test_quarter_position_is_floor_of_duration_times_start_percent(self):
+        self.assertEqual(SortView._quarter_position_ms(_track(duration_ms=200000)), 54000)
+        self.assertEqual(SortView._quarter_position_ms(_track(duration_ms=200001)), 54000)
+        self.assertEqual(SortView._quarter_position_ms(_track(duration_ms=18500)), 4995)
         self.assertEqual(SortView._quarter_position_ms(_track(duration_ms=3)), 0)
+
+    def test_quarter_position_uses_defaults_start_percent(self):
+        self.assertEqual(PLAY_QUARTER_START_PERCENT, 27)
+        with patch("ui.sort_view.PLAY_QUARTER_START_PERCENT", 10):
+            self.assertEqual(
+                SortView._quarter_position_ms(_track(duration_ms=200000)), 20000
+            )
 
     def test_unknown_or_missing_duration_falls_back_to_start(self):
         for duration_ms in (0, -1, None):
@@ -102,11 +110,11 @@ class QuarterPositionTests(unittest.TestCase):
         )
 
         SortView._play_quarter(app, "left")
-        app._play.assert_called_once_with("left", 50000)
+        app._play.assert_called_once_with("left", 54000)
 
         app._play.reset_mock()
         SortView._play_quarter(app, "right")
-        app._play.assert_called_once_with("right", 30000)
+        app._play.assert_called_once_with("right", 32400)
 
     def test_play_quarter_unknown_duration_starts_at_zero(self):
         app = object.__new__(SortView)
@@ -187,7 +195,7 @@ class QuarterPlaybackBlockingTests(unittest.TestCase):
         thread_cls.assert_called_once()
         self.assertEqual(
             thread_cls.call_args.kwargs["args"],
-            (track.name, track.uri, 15000),
+            (track.name, track.uri, 16200),
         )
         thread_cls.return_value.start.assert_called_once_with()
         self.assertEqual(app._playback_pending, 1)

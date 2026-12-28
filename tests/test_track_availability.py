@@ -254,15 +254,23 @@ class AvailabilityFlowTests(unittest.TestCase):
         app._load_cover = Mock()
         app._fit_title = lambda title: title
 
-        SortView._render_card(app, "left", _track("T1", rating=1520.4))
+        SortView._render_card(
+            app, "left", _track("T1", rating=1520.4, games=5)
+        )
 
         card = app.cards["left"]
         self.assertEqual(card["meta"].cget("text"), "3:20")
-        self.assertEqual(card["elo"].cget("text"), "Obecne ELO: 1520")
+        self.assertEqual(card["elo"].cget("text"), "Obecne ELO: 1520 (5)")
 
         app.language = "en"
-        SortView._render_card(app, "left", _track("T1", rating=1480.6))
-        self.assertEqual(card["elo"].cget("text"), "Current ELO: 1481")
+        SortView._render_card(
+            app, "left", _track("T1", rating=1480.6, games=12)
+        )
+        self.assertEqual(card["elo"].cget("text"), "Current ELO: 1481 (12)")
+
+        app.language = "pl"
+        SortView._render_card(app, "left", _track("T1", rating=1500.0, games=0))
+        self.assertEqual(card["elo"].cget("text"), "Obecne ELO: 1500 (0)")
 
         SortView._render_card(app, "right", None)
         self.assertEqual(app.cards["right"]["elo"].cget("text"), "")

@@ -225,6 +225,7 @@ class AppController:
             )
 
     def _refresh_playlists(self) -> None:
+        self.repo.set_auto_open_playlist_id(None)
         self._cancel_screen_job()
         self._pending_open = None
         self._playlists = None
@@ -398,6 +399,8 @@ class AppController:
         self._return_to_chooser()
 
     def _return_to_chooser(self) -> None:
+        # Powrót do listy playlist wyłącza „Otwieraj na tej playliście”.
+        self.repo.set_auto_open_playlist_id(None)
         self._cancel_screen_job()
         if self._playlists is None:
             self._refresh_playlists()
@@ -843,6 +846,7 @@ class AppController:
             self._sort_app.shutdown()
         finally:
             self._sort_app = None
+        self.repo.set_auto_open_playlist_id(None)
         self._return_to_chooser()
 
     # -- zamykanie --------------------------------------------------------------
