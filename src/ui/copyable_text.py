@@ -26,6 +26,7 @@ class CopyableText(tk.Text):
         textvariable=None,
         **kwargs,
     ):
+        """Create the read-only text widget with selection and copy support."""
         super().__init__(
             parent,
             font=font,
@@ -66,6 +67,7 @@ class CopyableText(tk.Text):
         return "break"
 
     def set_text(self, text: str, copy_text: Optional[str] = None) -> None:
+        """Set visible text while keeping the full copy source optional."""
         self.delete("1.0", "end")
         self.insert("1.0", str(text or ""), "copyable_content")
         self._copy_text = str(text or "") if copy_text is None else str(copy_text)
@@ -104,6 +106,7 @@ class CopyableDialog(tk.Toplevel):
         default_result=None,
         language: str = "en",
     ):
+        """Store the dialog message, language and result callback."""
         super().__init__(parent)
         self.result = default_result
         self.transient(parent.winfo_toplevel())
@@ -163,6 +166,7 @@ class CopyableDialog(tk.Toplevel):
 
 
 def ask_ok_cancel(parent, title: str, message: str, language: str = "en") -> bool:
+    """Show a modal confirmation dialog with copyable text; return True for OK."""
     dialog = CopyableDialog(
         parent,
         title,
@@ -175,6 +179,7 @@ def ask_ok_cancel(parent, title: str, message: str, language: str = "en") -> boo
 
 
 def showwarning(parent, title: str, message: str, language: str = "en") -> None:
+    """Show a modal warning dialog with copyable text."""
     CopyableDialog(
         parent,
         title,
@@ -185,4 +190,5 @@ def showwarning(parent, title: str, message: str, language: str = "en") -> None:
 
 
 def showerror(parent, title: str, message: str, language: str = "en") -> None:
+    """Show a modal error dialog with copyable text."""
     showwarning(parent, title, message, language)

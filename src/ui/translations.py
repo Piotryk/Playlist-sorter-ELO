@@ -475,16 +475,19 @@ _TEXTS = {
 
 
 def normalize_language(language: Optional[str]) -> str:
+    """Return a supported language code, falling back to the default."""
     return language if language in SUPPORTED_LANGUAGES else DEFAULT_LANGUAGE
 
 
 def get_saved_language(repository) -> str:
+    """Return the saved UI language from repository settings."""
     return normalize_language(
         repository.get_setting(LANGUAGE_SETTING_KEY, DEFAULT_LANGUAGE)
     )
 
 
 def tr(key: str, language: str = DEFAULT_LANGUAGE, **values) -> str:
+    """Look up a translated string and format its placeholders."""
     catalog = _TEXTS.get(key)
     if catalog is None:
         raise KeyError(f"Unknown translation key: {key}")
@@ -493,10 +496,12 @@ def tr(key: str, language: str = DEFAULT_LANGUAGE, **values) -> str:
 
 
 def translation_keys() -> FrozenSet[str]:
+    """Return all defined translation keys."""
     return frozenset(_TEXTS)
 
 
 def validate_catalogs() -> None:
+    """Validate completeness and placeholder consistency of both catalogs."""
     expected = set(SUPPORTED_LANGUAGES)
     for key, translations in _TEXTS.items():
         if set(translations) != expected:
@@ -516,6 +521,7 @@ def validate_catalogs() -> None:
 
 
 def matchmaking_label(method_key: str, language: str = DEFAULT_LANGUAGE) -> str:
+    """Return the localized display label for a matchmaking method key."""
     keys = {
         "mini_tournament": "matchmaking.mini_tournament",
         "new_tracks": "matchmaking.new_tracks",
@@ -533,6 +539,7 @@ def matchmaking_label(method_key: str, language: str = DEFAULT_LANGUAGE) -> str:
 
 
 def playback_error_text(code: str, detail: str, language: str) -> str:
+    """Return a localized playback error message for a code and detail."""
     known_codes = {
         "local",
         "premium_required",
@@ -561,6 +568,7 @@ def playback_error_text(code: str, detail: str, language: str) -> str:
 
 
 def fetch_error_text(status: int, raw_message: str, language: str) -> str:
+    """Return a localized fetch error for an HTTP status and raw message."""
     if status == 401:
         return tr("error.auth", language)
     if status == 403:

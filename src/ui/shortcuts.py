@@ -6,6 +6,7 @@ from typing import Any, Dict, Tuple
 
 @dataclass(frozen=True)
 class Shortcut:
+    """Registry entry describing one keyboard shortcut and its action."""
     name: str
     sequence: str
     display: str

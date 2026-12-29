@@ -1,3 +1,4 @@
+import tests  # noqa: F401
 import random
 import sqlite3
 import tempfile
@@ -139,7 +140,7 @@ class RepositoryResetTest(unittest.TestCase):
         ).fetchone()["cnt"]
         self.assertEqual(raw_count, 4)
 
-        # Inna playlista, metadane, pozycje i settings nietkniete.
+        # Other playlist, metadata, positions and settings untouched.
         self.assertEqual(self.repo.get_comparison_count("PL2"), 1)
         pl2_after = {
             t.track_key: (t.rating, t.games, t.wins, t.losses)
@@ -151,7 +152,7 @@ class RepositoryResetTest(unittest.TestCase):
         self.assertEqual(self.repo.get_last_device_id(), device_before)
         self.assertEqual(self.repo.get_setting("theme"), "dark")
 
-        # Po resecie mozna normalnie glosowac od 1500.
+        # After reset voting works normally starting from 1500.
         cast_vote(self.repo, "PL1", "A", "B", "A")
         a = self.repo.get_track_rating("PL1", "A")
         b = self.repo.get_track_rating("PL1", "B")
@@ -171,7 +172,7 @@ class RepositoryResetTest(unittest.TestCase):
     def test_reset_uses_custom_initial_rating_and_drops_removed_tracks(self):
         self.repo.sync_playlist("PL", "Testy", track_items(["A", "B"]))
         cast_vote(self.repo, "PL", "A", "B", "A")
-        # A znika z playlisty, B zostaje, dochodzi NEW.
+        # A disappears from the playlist, B stays, NEW is added.
         self.repo.sync_playlist("PL", "Testy", track_items(["B", "NEW"]))
         self.assertFalse(self.repo.get_track_rating("PL", "A").active)
 
@@ -192,7 +193,7 @@ class RepositoryResetTest(unittest.TestCase):
         self.assertEqual(raw_keys, {"B", "NEW"})
 
     def test_reset_reactivates_only_items_present_in_playlist_items(self):
-        # Po resecie usuniety wczesniej utwor nie wraca (nie ma go w playlist_items).
+        # After reset a previously deleted track does not return (it is not in playlist_items).
         self.repo.sync_playlist("PL", "Testy", track_items(["A", "B"]))
         self.repo.sync_playlist("PL", "Testy", track_items(["B"]))
         count = self.repo.reset_ratings("PL")
@@ -326,7 +327,7 @@ class SessionRestartTest(unittest.TestCase):
             result.backup_path.name, r"^spotify_sort_elo-\d{8}-\d{6}\.db$"
         )
 
-        # Kopia zawiera stan sprzed resetu.
+        # The backup contains the pre-reset state.
         conn = sqlite3.connect(str(result.backup_path))
         try:
             conn.row_factory = sqlite3.Row
@@ -365,7 +366,7 @@ class SessionRestartTest(unittest.TestCase):
         self.assertIn(session.right.track_key, {t.track_key for t in after})
         self.assertEqual(self.repo.get_last_device_id(), "dev-keep")
 
-        # Po resecie pierwszy glos liczy ELO od 1500.
+        # After reset the first vote computes ELO from 1500.
         vote = session.record_vote("left")
         self.assertAlmostEqual(vote.winner_rating_before, 1500.0)
         self.assertAlmostEqual(vote.winner_rating_after, 1520.0)
@@ -477,7 +478,7 @@ class SessionRestartTest(unittest.TestCase):
             t.track_key: (t.rating, t.games)
             for t in self.repo.get_active_tracks(self.playlist)
         }
-        # Katalog kopii wskazuje na plik — backup nie moze powstac.
+        # The backup directory points to a file — the backup cannot be created.
         blocker = Path(self.tmp.name) / "blocker"
         blocker.write_text("x", encoding="utf-8")
         with self.assertRaises(OSError):

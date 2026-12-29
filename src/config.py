@@ -1,4 +1,4 @@
-"""Konfiguracja aplikacji SpotifySort ELO (sekrety tylko z .env)."""
+"""Application configuration for Playlist ELO sorter (secrets only from .env)."""
 
 import os
 from pathlib import Path
@@ -19,11 +19,11 @@ from defaults import (
 )
 from elo import EloConfig
 
-# Dawny staly wybor playlisty; od F11 uzytkownik wybiera playliste w aplikacji
-# (zapamietane w ustawieniach SQLite: last_playlist_id / auto_open_playlist_id).
+# Former fixed playlist choice; since F11 the user selects a playlist in the app
+# (stored in SQLite settings: last_playlist_id / auto_open_playlist_id).
 PLAYLIST_ID = "7tf81h3cB1RYQAiRErIxX4"
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(__file__).resolve().parents[1]
 load_dotenv(BASE_DIR / ".env")
 
 
@@ -58,14 +58,14 @@ if _missing_scopes:
     )
 
 
-# Pliki lokalne aplikacji (poza repozytorium)
+# Local application files (outside version control)
 DATA_DIR = BASE_DIR / "data"
 COVER_CACHE_DIR = DATA_DIR / "cache" / "covers"
 DB_PATH = DATA_DIR / "spotify_sort_elo.db"
 BACKUP_DIR = DATA_DIR / "backups"
 OAUTH_CACHE_PATH = DATA_DIR / "oauth_cache"
 
-# Parametry ELO
+# ELO parameters
 ELO_CONFIG = EloConfig(
     initial_rating=INITIAL_RATING,
     min_games=MIN_GAMES,

@@ -1,3 +1,4 @@
+import tests  # noqa: F401
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -95,7 +96,7 @@ class RankingRenderTest(unittest.TestCase):
             ranking_elo_games_positions("1520", "(10)", measure)
         )
 
-        # Zmiana liczby cyfr gier nie przesuwa ELO ani poczatku licznika gier.
+        # Changing the number of digits in games does not move ELO or the games column start.
         self.assertEqual(elo_left_1, elo_left_2)
         self.assertEqual(elo_right_1, elo_right_2)
         self.assertEqual(games_left_1, games_left_2)
@@ -293,11 +294,11 @@ class RankingRenderTest(unittest.TestCase):
                 for call in canvas.create_text.call_args_list
             )
         )
-        # Tytul w presorted jest skracany do waszej kolumny z kolumna zmiany.
+        # In presorted the title is shortened to its column with the position change column.
         self.assertTrue(label_text["A"].endswith("…"))
         self.assertLessEqual(font.measure(label_text["A"]), RANKING_PRESORTED_TEXT_MAX_WIDTH)
 
-        # Zaznaczanie zaczyna sie przy etykiecie presorted, a nie w kolumnie zmiany.
+        # Selection starts at the presorted label, not at the position change column.
         view._ranking_selection_start = (0, 0)
         view._ranking_selection_end = (0, 1)
         SortView._draw_ranking_selection(view)
@@ -627,9 +628,9 @@ class RepositoryRankingTest(unittest.TestCase):
         self.vote("A", "B", "B")  # B 1520, A 1480
         self.assertEqual(self.ranked_keys(), ["B", "C", "D", "A"])
         self.vote("C", "D", "D")  # D 1520 (1 win), C 1480
-        # B i D maja 1520 i po 1 wygranej -> decyduje pierwotna pozycja (B przed D).
+        # B and D have 1520 and 1 win each -> original position decides (B before D).
         self.assertEqual(self.ranked_keys(), ["B", "D", "A", "C"])
-        # Przy rownym ratingu wygrywa wiecej zwyciestw, nawet z dalsza pozycja.
+        # With equal ratings more wins win, even from a later position.
         with self.repo.conn:
             self.repo.conn.execute(
                 "UPDATE ratings SET wins = 2 WHERE playlist_id = ? AND track_key = 'D'",
@@ -684,7 +685,7 @@ class RankingDisplayHelpersTest(unittest.TestCase):
             }
         )
         self.assertEqual(format_ranking_label(track), "Artysta A - Tytuł - Live")
-        # Domena nie zmienia danych wejsciowych.
+        # The domain does not mutate input data.
         self.assertEqual(track.artists, "Artysta A, Artysta B")
         self.assertEqual(track.name, "Tytuł (Radio Edit) - Live")
 
@@ -747,7 +748,7 @@ class RankingDisplayHelpersTest(unittest.TestCase):
         changed = make_track(1520.0, games=1, wins=1)
         self.assertEqual(ranking_elo_color(default, 1500.0), WARN)
         self.assertEqual(ranking_elo_color(changed, 1500.0), TEXT)
-        # Utwor z gra, ktory wrocil do 1500, nie jest juz defaultowy.
+        # A track with games that returned to 1500 is no longer default.
         self.assertEqual(ranking_elo_color(make_track(1500.0, games=3), 1500.0), TEXT)
         # Kolory z ostatniego porownania maja pierwszenstwo i znikaja po zmianie slownika.
         self.assertEqual(
@@ -758,7 +759,7 @@ class RankingDisplayHelpersTest(unittest.TestCase):
             ranking_elo_color(changed, 1500.0, LOSS),
             LOSS,
         )
-        # Inny rating startowy tez jest traktowany jako default.
+        # A different initial rating is also treated as default.
         self.assertEqual(ranking_elo_color(make_track(1600.0, games=0), 1600.0), WARN)
         self.assertEqual(ranking_elo_color(make_track(1500.0, games=0), 1600.0), TEXT)
 
@@ -778,7 +779,7 @@ class RankingDisplayHelpersTest(unittest.TestCase):
         self.assertEqual(format_ranking_position(10), "  10")
         self.assertEqual(format_ranking_position(999), " 999")
         self.assertEqual(format_ranking_position(1234), "1234")
-        # Szersze niz 4 cyfry nie sa ucinane.
+        # Values wider than 4 digits are not truncated.
         self.assertEqual(format_ranking_position(12345), "12345")
 
     def test_ranking_position_change_returns_signed_number_and_colors(self):
@@ -871,14 +872,14 @@ class RankingStartPositionsTest(unittest.TestCase):
             {"A": 1, "B": 2, "C": 3, "D": 4},
         )
 
-        # Nowy utwor trafia na koniec kolejnosci startowej.
+        # A new track is appended to the end of the starting order.
         self.sync(["D", "E", "C", "B", "A"])
         self.assertEqual(
             self.repo.get_ranking_start_positions(self.playlist),
             {"A": 1, "B": 2, "C": 3, "D": 4, "E": 5},
         )
 
-        # Usuniecie B nie przesuwa sztucznie pozostalych.
+        # Removing B does not artificially shift the others.
         session_keys = ["E", "D", "C", "A"]
         self.sync(session_keys)
         self.assertEqual(
@@ -907,8 +908,8 @@ class RankingStartPositionsTest(unittest.TestCase):
         )
         self.repo.conn.commit()
 
-        # Brak zapisanej migawki (starsza baza) -> biezaca kolejnosc playlisty;
-        # pierwszy odczyt utrwala ja, wiec publikacja jej nie zmienia.
+        # No saved snapshot (older database) -> current playlist order;
+        # the first read persists it, so publication does not change it.
         self.assertEqual(
             self.repo.get_ranking_start_positions(self.playlist),
             {"A": 1, "B": 2, "C": 3},

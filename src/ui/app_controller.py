@@ -1,7 +1,7 @@
-"""Kontroler aplikacji: wybor playlisty (F11) <-> sortowanie (F1-F10).
+"""Application controller: playlist selection (F11) <-> sorting (F1-F10).
 
-F12: ekrany ladowania pokazuja liczbe playlist (z totalem z API) oraz
-licznik zaladowanych utworow wybranej playlisty.
+F12: loading screens show the playlist count (with total from the API) and
+the number of loaded tracks for the selected playlist.
 """
 
 import queue
@@ -40,14 +40,14 @@ from ui.playlist_chooser import (
 from ui.tooltip import get_saved_tooltips_enabled, save_tooltips_enabled
 from ui.translations import get_saved_language, normalize_language, tr
 
-# Minimalny czas widocznosci ekranu ladowania listy (start / odswiezenie /
-# powrot z cache), zeby uzytkownik zdazyl zobaczyc wskaznik i liczbe playlist.
+# Minimum visible time of the playlist loading screen (start / refresh /
+# cache return), so the user can see the indicator and playlist count.
 MIN_LIST_LOADING_MS = 450
 CACHED_LIST_LOADING_MS = 450
 
 
 class AppController:
-    """Zarzadza ekranami wyboru playlisty, ladowania i sortowania."""
+    """Manage the playlist selection, loading and sorting screens."""
 
     def __init__(
         self,
@@ -59,6 +59,7 @@ class AppController:
         img_size: int = 300,
         backup_dir: Optional[Path] = None,
     ):
+        """Store dependencies and configure the main window, icon and close handler."""
         self.root = root
         self.repo = repo
         self.service = service
@@ -85,15 +86,15 @@ class AppController:
         self._playlist_token = 0
         self._list_loading_started = 0.0
         self._list_progress_seen = False
-        # Stany checkboxow choosera tylko na czas sesji aplikacji.
+        # Chooser checkbox states kept only for the application session.
         self._chooser_presorted = False
         self._chooser_group_duplicates = True
         self._chooser_remove_missing = False
-        # Ustawienia aktywnej sesji sortowania (dla Publisher).
+        # Settings of the active sorting session (for Publisher).
         self._active_group_duplicates = True
         self._active_remove_missing = False
         # (playlist_id, presorted, group_duplicates, remove_missing,
-        #  nazwa, liczba_utworow)
+        #  name, track_count)
         self._pending_open: Optional[
             Tuple[str, bool, bool, bool, Optional[str], Optional[int]]
         ] = None
@@ -136,7 +137,7 @@ class AppController:
         if self._sort_app is not None:
             self._sort_app.set_tooltips_enabled(enabled)
 
-    # -- pomocnicze: zaplanowane przejscia ----------------------------------
+    # -- helpers: scheduled transitions -------------------------------------
 
     def _cancel_screen_job(self) -> None:
         if self._screen_job is not None:
@@ -146,9 +147,10 @@ class AppController:
                 pass
             self._screen_job = None
 
-    # -- start / ladowanie listy playlist ------------------------------------
+    # -- start / playlist list loading --------------------------------------
 
     def start(self) -> None:
+        """Start loading the playlist list or open the auto-play playlist directly."""
         auto_id = self.repo.get_auto_open_playlist_id()
         self._playlists = None
         self._playlists_error = None
@@ -156,8 +158,8 @@ class AppController:
         self._cancel_screen_job()
 
         if auto_id:
-            # "Otwieraj na tej playliście": pomijamy pobieranie listy playlist
-            # (F12 optymalizacja) — od razu ladujemy wybrana playliste.
+            # "Open this playlist on startup": skip fetching the playlist list
+            # (F12 optimization) — load the selected playlist right away.
             self._list_token += 1
             presorted = (
                 self.repo.get_playlist_rating_mode(auto_id) == "presorted"
@@ -193,7 +195,7 @@ class AppController:
     def _saved_playlist_info(
         self, playlist_id: str
     ) -> Tuple[Optional[str], Optional[int]]:
-        """Nazwa i liczba pozycji playlisty z lokalnej bazy (dla auto-open)."""
+        """Playlist name and item count from the local database (for auto-open)."""
         try:
             playlist = self.repo.get_playlist(playlist_id)
             items = self.repo.get_playlist_items(playlist_id)
@@ -252,7 +254,7 @@ class AppController:
             target=self._list_worker, args=(token,), daemon=True
         ).start()
 
-    # -- otwieranie playlisty -------------------------------------------------
+    # -- opening a playlist --------------------------------------------------
 
     def _sync_playlist(
         self,
@@ -414,7 +416,7 @@ class AppController:
         self._return_to_chooser()
 
     def _return_to_chooser(self) -> None:
-        # Powrót do listy playlist wyłącza „Otwieraj na tej playliście”.
+        # Returning to the playlist list disables "Open this playlist on startup".
         self.repo.set_auto_open_playlist_id(None)
         self._cancel_screen_job()
         if self._playlists is None:
@@ -422,7 +424,7 @@ class AppController:
         else:
             self._show_cached_chooser_loading()
 
-    # -- wyniki z watkow -------------------------------------------------------
+    # -- worker results -------------------------------------------------------
 
     def _poll_queues(self) -> None:
         try:
@@ -513,8 +515,8 @@ class AppController:
                     count,
                     format_playlist_list_progress(count, count, self.language),
                 )
-            # Budujemy siatke pod nakladka loadingu (loading caly czas widoczny),
-            # a potem trzymamy go co najmniej MIN_LIST_LOADING_MS.
+            # Build the grid under the loading overlay (loading stays visible),
+            # then keep it for at least MIN_LIST_LOADING_MS.
             self._build_chooser_under_loading()
             elapsed_ms = (time.monotonic() - self._list_loading_started) * 1000.0
             remaining_ms = int(max(0.0, MIN_LIST_LOADING_MS - elapsed_ms))
@@ -575,7 +577,7 @@ class AppController:
             title=tr("loading.playlist_error_title", self.language),
         )
 
-    # -- ekrany -----------------------------------------------------------------
+    # -- screens ---------------------------------------------------------------
 
     def _destroy_screen_frames(self) -> None:
         if self._chooser is not None:
@@ -606,8 +608,8 @@ class AppController:
             on_cancel=on_cancel,
             language=self.language,
         )
-        # Nakladka na calym oknie: mozna pod nia zbudowac i ulozyc nowy widok,
-        # a dopiero potem ja usunac (brak pustego mrugniecia, F12).
+        # Full-window overlay: a new view can be built and laid out underneath
+        # and only then removed (no empty flicker, F12).
         self._loading.place(x=0, y=0, relwidth=1, relheight=1)
         self._screen = "loading"
 
@@ -658,7 +660,7 @@ class AppController:
             )
 
     def _show_cached_chooser_loading(self) -> None:
-        """Ekran ladowania listy przy powrocie z cache (bez zapytan do API)."""
+        """Playlist list loading screen when returning from cache (no API requests)."""
         self._playlist_token += 1
         self._pending_open = None
         self._show_list_loading("")
@@ -669,8 +671,8 @@ class AppController:
             total,
             format_playlist_list_progress(total, total, self.language),
         )
-        # Najpierw pozwalamy narysowac ekran ladowania, potem budujemy siatke
-        # pod nakladka i zdejmujemy ja po co najmniej CACHED_LIST_LOADING_MS.
+        # First let the loading screen draw, then build the grid
+        # under the overlay and remove it after at least CACHED_LIST_LOADING_MS.
         self._screen_job = self.root.after(40, self._build_cached_chooser)
 
     def _build_cached_chooser(self) -> None:
@@ -720,7 +722,7 @@ class AppController:
         self._screen = "loading"
 
     def _build_chooser_under_loading(self, notice: Optional[str] = None) -> None:
-        """Buduje siatke playlist pod nakladka loadingu (jeszcze jej nie zdejmuje)."""
+        """Build the playlist grid under the loading overlay (without removing it yet)."""
         if self._chooser is not None:
             try:
                 self._chooser.destroy()
@@ -752,8 +754,8 @@ class AppController:
         chooser.pack(fill="both", expand=True)
         loading = self._loading
         if loading is not None:
-            # Podnies nakladke i ulóz siatke pod nia; loading pozostaje widoczny
-            # az do gotowosci nowego widoku (brak pustego mrugniecia, F12).
+            # Lift the overlay and lay out the grid underneath it; loading stays visible
+            # until the new view is ready (no empty flicker, F12).
             try:
                 loading.lift()
                 self.root.update_idletasks()
@@ -761,7 +763,7 @@ class AppController:
                 pass
 
     def _reveal_chooser(self) -> None:
-        """Zdejmuje nakladke loadingu odslaniajac gotowa siatke playlist."""
+        """Remove the loading overlay and reveal the ready playlist grid."""
         if self._chooser is None:
             return
         loading = self._loading
@@ -821,7 +823,7 @@ class AppController:
             )
             self._sort_app = sort_app
             if loading is not None:
-                # Widok sortowania jest budowany pod nakladka loadingu.
+                # The sorting view is built under the loading overlay.
                 loading.lift()
                 self.root.update_idletasks()
                 loading.destroy()
@@ -868,7 +870,7 @@ class AppController:
         self.repo.set_auto_open_playlist_id(None)
         self._return_to_chooser()
 
-    # -- zamykanie --------------------------------------------------------------
+    # -- closing ---------------------------------------------------------------
 
     def _on_close(self) -> None:
         if self._sort_app is not None and self._sort_app._publishing:

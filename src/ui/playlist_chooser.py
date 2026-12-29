@@ -1,4 +1,4 @@
-"""Widok wyboru playlisty (F11) oraz ekran ladowania (F12 - wersja podstawowa)."""
+"""Playlist selection view (F11) and loading screen (F12 - basic version)."""
 
 import queue
 import threading
@@ -49,10 +49,10 @@ COVER_SIZE = 64
 GRID_COLUMNS = 3
 GRID_PAD = 8
 NAME_FONT = ("Segoe UI", 11, "bold")
-# F22: delikatne tło karty playlisty trafionej wyszukiwarką.
+# F22: subtle background of a playlist card matched by search.
 CARD_SEARCH_BG = "#2a4033"
-# F26: trailing debounce układu kart przy zmianie rozmiaru okna (120 ms,
-# żeby wolniejsze przeliczenie Tk nie odpalało układu w trakcie przeciągania).
+# F26: trailing debounce of the card layout on window resize (120 ms,
+# so slower Tk relayout does not fire mid-drag).
 CHOOSER_RESIZE_DELAY_MS = RESIZE_DEBOUNCE_MS
 
 
@@ -72,6 +72,7 @@ def format_track_count(count: Optional[int], language: str = "pl") -> str:
 
 
 def format_playlist_meta(summary: PlaylistSummary, language: str = "pl") -> str:
+    """Format the track count and owner line for a playlist card."""
     count_text = format_track_count(summary.track_count, language)
     if summary.owner:
         return f"{count_text} • {summary.owner}"
@@ -79,14 +80,14 @@ def format_playlist_meta(summary: PlaylistSummary, language: str = "pl") -> str:
 
 
 def playlist_search_name(summary: PlaylistSummary) -> str:
-    """F22: jedyny tekst wyszukiwania playlisty to jej nazwa (albo ID)."""
+    """F22: the only playlist search text is its name (or ID)."""
     return normalize_search_text(summary.name or summary.playlist_id or "")
 
 
 def format_playlist_list_progress(
     loaded: int, total: Optional[int], language: str = "pl"
 ) -> str:
-    """Tekst postępu ładowania listy playlist (F12)."""
+    """Playlist list loading progress text (F12)."""
     if total is None:
         return tr("loading.list_progress_unknown", language, loaded=loaded)
     return tr("loading.list_progress", language, loaded=loaded, total=total)
@@ -95,7 +96,7 @@ def format_playlist_list_progress(
 def format_playlist_items_progress(
     loaded: int, total: Optional[int], language: str = "pl"
 ) -> str:
-    """Tekst postępu ładowania utworów wybranej playlisty (F12)."""
+    """Progress text for loading tracks of the selected playlist (F12)."""
     if total is None:
         return tr("loading.track_progress_unknown", language, loaded=loaded)
     return tr("loading.track_progress", language, loaded=loaded, total=total)
@@ -107,7 +108,7 @@ def format_playlist_loading_title(
     max_width: int = 780,
     language: str = "pl",
 ) -> str:
-    """Tytuł ekranu ładowania playlisty z opcjonalnym skróceniem nazwy."""
+    """Playlist loading screen title with optional name shortening."""
     base = (
         tr("loading.playlist_title", language, name=name)
         if name
@@ -119,7 +120,7 @@ def format_playlist_loading_title(
 
 
 def configure_chooser_styles(root) -> None:
-    """Style ttk potrzebne w widoku wyboru playlisty i na ekranie ladowania."""
+    """ttk styles needed by the playlist selection view and loading screen."""
     style = ttk.Style(root)
     try:
         style.theme_use("clam")
@@ -173,7 +174,7 @@ def configure_chooser_styles(root) -> None:
 
 
 class PlaylistChooser(tk.Frame):
-    """Przewijana siatka 3 kolumn z kartami playlist i wspolnym checkboxem F9."""
+    """Scrollable 3-column grid of playlist cards with shared F9 checkbox."""
 
     def __init__(
         self,
@@ -196,6 +197,7 @@ class PlaylistChooser(tk.Frame):
         tooltips_enabled: bool = True,
         on_tooltips_enabled_change: Optional[Callable[[bool], None]] = None,
     ):
+        """Store dependencies and options, then build the chooser UI."""
         super().__init__(parent, bg=BASE_BG)
         configure_chooser_styles(self.winfo_toplevel())
         self.playlists = list(playlists)
@@ -231,7 +233,7 @@ class PlaylistChooser(tk.Frame):
         self._search_no_results = False
         self._root_click_bound = False
         self._root_escape_bound = False
-        # Uwaga: nie uzywac nazwy `_root` - przeslonilaby tk.Misc._root().
+        # Note: do not use the name `_root` - it would shadow tk.Misc._root().
         self._toplevel = self.winfo_toplevel()
         self._tooltips = TooltipManager(
             self._toplevel, enabled=self._tooltips_enabled
@@ -254,7 +256,7 @@ class PlaylistChooser(tk.Frame):
         self._build(notice)
         self._start_cover_poll()
 
-    # -- budowa widoku -----------------------------------------------------
+    # -- view construction --------------------------------------------------
 
     def _build(self, notice: Optional[str]) -> None:
         header = tk.Frame(self, bg=BASE_BG)
@@ -279,7 +281,7 @@ class PlaylistChooser(tk.Frame):
             anchor="w",
         )
         self.subtitle_label.pack(side="top", anchor="w", pady=(2, 0))
-        # F24: atrybucja Spotify blisko nagłówka „Twoje playlisty”.
+        # F24: Spotify attribution close to the "Your playlists" heading.
         self.spotify_link = SpotifyLink(header, background=BASE_BG, playlist_id=None)
         self.spotify_link.pack(side="left", anchor="center", padx=(24, 0))
         self.language_toggle = LanguageToggle(
@@ -303,7 +305,7 @@ class PlaylistChooser(tk.Frame):
             )
             self.refresh_button.pack(side="right", anchor="ne", padx=(8, 0))
 
-        # F20: checkboxy opcji w jednej poziomej linii z polem wyszukiwania po prawej.
+        # F20: option checkboxes on one horizontal line with the search field on the right.
         options = tk.Frame(self, bg=BASE_BG)
         options.pack(side="top", fill="x", padx=28, pady=(4, 4))
         options_row = tk.Frame(options, bg=BASE_BG)
@@ -370,7 +372,7 @@ class PlaylistChooser(tk.Frame):
         self.after_idle(self._update_scrollregion)
 
     def _build_options_row(self, parent) -> None:
-        """F20: trzy checkboxy z „?” w jednej linii; wyszukiwarka po prawej."""
+        """F20: three checkboxes with "?" on one line; search field on the right."""
         self._build_search_bar(parent)
         self.presorted_checkbox, self.presorted_help = self._add_option(
             parent,
@@ -399,7 +401,7 @@ class PlaylistChooser(tk.Frame):
         )
 
     def _build_search_bar(self, parent) -> None:
-        """F22/F20: pole wyszukiwania playlist po prawej stronie wiersza opcji."""
+        """F22/F20: playlist search field on the right side of the options row."""
         self._search_placeholder_active = True
         self.search_var = tk.StringVar(
             master=self,
@@ -584,6 +586,7 @@ class PlaylistChooser(tk.Frame):
         )
 
     def update_highlight(self, playlist_id: Optional[str]) -> None:
+        """Set the highlighted playlist ID and refresh card frames."""
         self.last_playlist_id = playlist_id
         self._refresh_card_highlights()
 
@@ -600,6 +603,7 @@ class PlaylistChooser(tk.Frame):
             self.set_tooltips_enabled(bool(enabled))
 
     def set_tooltips_enabled(self, enabled: bool) -> None:
+        """Enable or disable hover tooltips in this view."""
         enabled = bool(enabled)
         self._tooltips_enabled = enabled
         if hasattr(self, "tooltips_toggle"):
@@ -609,6 +613,7 @@ class PlaylistChooser(tk.Frame):
             tooltips.set_enabled(enabled)
 
     def set_language(self, language: str) -> None:
+        """Apply a language to all chooser texts and controls."""
         self.language = normalize_language(language)
         self.language_toggle.set_language(self.language)
         if hasattr(self, "tooltips_toggle"):
@@ -639,7 +644,7 @@ class PlaylistChooser(tk.Frame):
         self._name_wrap_px = -1
         self._wrap_names(max(1, self.canvas.winfo_width()))
 
-    # -- F22: wyszukiwarka playlist --------------------------------------------
+    # -- F22: playlist search -------------------------------------------------
 
     def _on_search_focus_in(self, _event=None) -> None:
         tooltips = getattr(self, "_tooltips", None)
@@ -666,7 +671,7 @@ class PlaylistChooser(tk.Frame):
             pass
 
     def _set_search_no_results(self, active: bool) -> None:
-        """F22: czerwona ramka pola wyszukiwania, gdy Enter nie znajdzie playlist."""
+        """F22: red search field border when Enter finds no playlists."""
         active = bool(active)
         if getattr(self, "_search_no_results", False) == active:
             return
@@ -797,7 +802,7 @@ class PlaylistChooser(tk.Frame):
         self.canvas.yview_moveto(top_pixel / region_height)
 
     def _blur_search_entry(self, target=None) -> bool:
-        """F22: zdejmuje fokus z pola wyszukiwania (Esc lub klik poza polem)."""
+        """F22: remove focus from the search field (Esc or click outside)."""
         if getattr(self, "search_entry", None) is None:
             return False
         candidates = []
@@ -846,7 +851,7 @@ class PlaylistChooser(tk.Frame):
         return None
 
     def _on_root_click(self, event) -> None:
-        """F22: klik poza polem wyszukiwania odbiera mu fokus; F20 zamyka dymek."""
+        """F22: click outside the search field removes its focus; F20 closes tooltips."""
         tooltips = getattr(self, "_tooltips", None)
         if tooltips is not None:
             tooltips.handle_root_click(event)
@@ -935,7 +940,7 @@ class PlaylistChooser(tk.Frame):
             and str(focused) == str(entry_path)
         )
 
-    # -- przewijanie i rozmiar -------------------------------------------------
+    # -- scrolling and size ----------------------------------------------------
 
     def _bind_wheel(self, widget) -> None:
         widget.bind("<MouseWheel>", self._on_mousewheel)
@@ -982,9 +987,9 @@ class PlaylistChooser(tk.Frame):
         self._schedule_resize_layout()
 
     def _schedule_resize_layout(self) -> None:
-        # Trailing debounce: kazde <Configure> przesuwa termin, wiec uklad
-        # kart (szerokosc okna canvasu, zawijanie, scrollregion) jest
-        # przeliczany raz po zakonczeniu przeciagania.
+        # Trailing debounce: every <Configure> resets the timer, so the card
+        # layout (canvas window width, wrapping, scrollregion) is
+        # recalculated once after dragging ends.
         job = self._resize_job
         if job is not None:
             self._resize_job = None
@@ -1044,7 +1049,7 @@ class PlaylistChooser(tk.Frame):
             )
             card["meta"].configure(text=fitted_meta, wraplength=wrap)
 
-    # -- okladki playlist ------------------------------------------------------
+    # -- playlist covers -------------------------------------------------------
 
     def _make_placeholder(self) -> ImageTk.PhotoImage:
         image = Image.new("RGB", (COVER_SIZE, COVER_SIZE), (44, 44, 48))
@@ -1147,6 +1152,7 @@ class PlaylistChooser(tk.Frame):
             self._poll_job = None
 
     def destroy(self) -> None:
+        """Cancel timers, remove global bindings and destroy tooltips."""
         if self._poll_job is not None:
             try:
                 self.after_cancel(self._poll_job)
@@ -1179,7 +1185,7 @@ class PlaylistChooser(tk.Frame):
 
 
 class LoadingScreen(tk.Frame):
-    """Prosty ekran ladowania z animowanym paskiem, bledem i przyciskami."""
+    """Simple loading screen with an animated progress bar, error and buttons."""
 
     def __init__(
         self,
@@ -1190,6 +1196,7 @@ class LoadingScreen(tk.Frame):
         cancel_text: Optional[str] = None,
         language: str = "en",
     ):
+        """Build the centered loading/error layout."""
         super().__init__(parent, bg=BASE_BG)
         configure_chooser_styles(self.winfo_toplevel())
         self._animating = False
@@ -1273,6 +1280,7 @@ class LoadingScreen(tk.Frame):
             self.set_loading(title, status, on_cancel=on_cancel, cancel_text=cancel_text)
 
     def fit_title(self, text: str, max_width: int = 780) -> str:
+        """Shorten the title to fit one line within max_width pixels."""
         return fit_title_lines(
             text,
             max_width,
@@ -1300,7 +1308,7 @@ class LoadingScreen(tk.Frame):
             self._animating = False
 
     def set_progress(self, loaded: int, total: Optional[int], text: str) -> None:
-        """Ustawia pasek postępu: deterministyczny gdy znamy total, inaczej animowany."""
+        """Set the progress bar: determinate when total is known, animated otherwise."""
         self.status_label.set_text(text)
         if total is None:
             try:
@@ -1333,6 +1341,7 @@ class LoadingScreen(tk.Frame):
         on_cancel: Optional[Callable[[], None]] = None,
         cancel_text: Optional[str] = None,
     ) -> None:
+        """Switch the screen to the loading state with title, status and progress bar."""
         cancel_text = cancel_text or tr("loading.back", self.language)
         if title is not None:
             self.title_text.set_text(title)
@@ -1341,7 +1350,7 @@ class LoadingScreen(tk.Frame):
         self.buttons.pack_forget()
         self.retry_button.pack_forget()
         self.back_button.pack_forget()
-        # Ustaw stałą kolejność: tytuł, status, pasek, ewentualny błąd/przyciski.
+        # Keep a fixed order: title, status, progress bar, optional error/buttons.
         self.status_label.pack_forget()
         self.progress.pack_forget()
         self.status_label.pack(pady=(8, 18))
@@ -1368,6 +1377,7 @@ class LoadingScreen(tk.Frame):
         back_text: Optional[str] = None,
         title: Optional[str] = None,
     ) -> None:
+        """Show an error message with optional retry and back buttons."""
         back_text = back_text or tr("loading.back", self.language)
         self._stop_anim()
         if title is not None:
@@ -1405,5 +1415,6 @@ class LoadingScreen(tk.Frame):
             callback()
 
     def destroy(self) -> None:
+        """Stop animations and destroy the loading screen."""
         self._stop_anim()
         super().destroy()

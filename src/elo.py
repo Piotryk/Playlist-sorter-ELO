@@ -1,4 +1,4 @@
-"""Czysta matematyka systemu ELO (bez I/O)."""
+"""Pure ELO rating math (no I/O)."""
 
 from dataclasses import dataclass
 from typing import Optional
@@ -19,6 +19,7 @@ from defaults import (
 
 @dataclass(frozen=True)
 class EloConfig:
+    """Tunable ELO parameters: starting rating, K-factor thresholds and draw rules."""
     initial_rating: float = INITIAL_RATING
     min_games: int = MIN_GAMES
     k_young: float = K_YOUNG
@@ -33,6 +34,7 @@ class EloConfig:
 
 @dataclass(frozen=True)
 class EloUpdate:
+    """Result of one ELO calculation: new ratings, K-factors, expectations and scores."""
     rating_a: float
     rating_b: float
     k_a: float
@@ -44,7 +46,7 @@ class EloUpdate:
 
 
 def round_rating(rating: float) -> int:
-    """ELO w postaci calkowitej jak w UI: polowki od zera, -0 normalizowane do 0."""
+    """ELO as an integer for UI presentation: half away from zero, -0 normalized to 0."""
     value = float(rating)
     #rounded = round(rating, 1)
     rounded = int(value + 0.5) if value >= 0 else int(value - 0.5)
@@ -52,12 +54,12 @@ def round_rating(rating: float) -> int:
 
 
 def expected_score(rating_a: float, rating_b: float) -> float:
-    """Oczekiwany wynik utworu A przeciwko B wg standardowego wzoru ELO."""
+    """Expected score of track A against B using the standard ELO formula."""
     return 1.0 / (1.0 + 10.0 ** ((rating_b - rating_a) / 400.0))
 
 
 def k_factor(games_played: int, config: EloConfig) -> float:
-    """Wspolczynnik K zalezny od liczby rozegranych gier utworu (przed pojedynkiem)."""
+    """K-factor based on the number of games played by the track (before the match)."""
     if games_played < config.young_until:
         return config.k_young
     if games_played < config.mid_until:
@@ -71,7 +73,7 @@ def _enforce_min_draw_change(
     rating: float,
     opponent_rating: float,
 ) -> float:
-    """Podnosi |delta| remisu do minimum z zachowaniem kierunku zmiany."""
+    """Raise |delta| for a draw to the minimum while preserving the change direction."""
     if minimum <= 0 or abs(delta) >= minimum:
         return delta
     if delta > 0:
@@ -93,12 +95,12 @@ def update_ratings(
     winner_is_a: Optional[bool],
     config: EloConfig,
 ) -> EloUpdate:
-    """Zwraca nowe ratingi i skladniki obliczen dla pojedynku A vs B.
+    """Return new ratings and computation components for a match A vs B.
 
-    Przy remisie efektywne K jest mnozone przez `draw_k_multiplier`. Jesli
-    roznica ratingow zaokraglonych do wartosci widocznych w UI wynosi co
-    najmniej `draw_min_rating_diff`, kazda strona zmienia rating o co najmniej
-    `draw_min_change` (z zachowaniem znaku: faworyt traci, slabszy zyskuje).
+    For a draw the effective K is multiplied by `draw_k_multiplier`. If the
+    difference between ratings rounded as shown in the UI is at least
+    `draw_min_rating_diff`, each side changes by at least `draw_min_change`
+    (preserving sign: the favorite loses points, the underdog gains them).
     """
     expected_a = expected_score(rating_a, rating_b)
     expected_b = 1.0 - expected_a

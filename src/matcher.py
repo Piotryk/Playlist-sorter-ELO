@@ -1,10 +1,9 @@
-"""Strategie wyboru par do porownania.
+"""Pair selection strategies.
 
-Domyslnie mini-turniej wybiera utwory z najmniejsza liczba gier i rozgrywa
-w skladzie harmonogram round-robin. Dostepne sa tez tryb "Nowe utwory"
-(utwor z najmniejsza liczba gier + losowy przeciwnik), dobor zbalansowany,
-losowy, "zachowaj jedno" oraz tryby Focus. Metody dzialaja na unikalnych
-aktywnych utworach.
+By default the mini-tournament picks tracks with the fewest games and plays
+a round-robin schedule within the group. Also available: "New tracks"
+(fewest-games track + random opponent), balanced, random, "keep one" and
+Focus modes. Methods operate on unique active tracks.
 """
 
 import math
@@ -27,6 +26,7 @@ PairCountProvider = Callable[[Sequence[Pair]], Mapping[Pair, int]]
 
 @dataclass(frozen=True)
 class PairCandidate:
+    """An active track candidate with its normalized rating and game count."""
     track_key: str
     rating: float
     games: int
@@ -34,6 +34,7 @@ class PairCandidate:
 
 @dataclass(frozen=True)
 class MatchmakingMethod:
+    """Registered pair-selection strategy with a key, label and choose callback."""
     key: str
     label: str
     choose: Callable[..., Optional[Pair]]
@@ -41,11 +42,13 @@ class MatchmakingMethod:
 
 @dataclass
 class MatchmakingState:
+    """Per-session mutable state for the mini-tournament schedule."""
     tournament_track_keys: Optional[frozenset[str]] = None
     tournament_games_played: int = 0
     tournament_schedule: Optional[Tuple[Pair, ...]] = None
 
     def reset_tournament(self) -> None:
+        """Clear the mini-tournament schedule and pair counter."""
         self.tournament_track_keys = None
         self.tournament_games_played = 0
         self.tournament_schedule = None
@@ -62,11 +65,11 @@ def _choose_balanced_pair(
     lookahead: int = 2,
     exclude_pair: Optional[Pair] = None,
 ) -> Optional[Pair]:
-    """Zwraca pare (lewy, prawy) albo None, gdy jest mniej niz 2 utwory.
+    """Return a pair (left, right) or None when fewer than 2 tracks exist.
 
-    Kolejnosc wyboru: najpierw najmniejsza laczna liczba gier pary (suma gier
-    obu utworow), potem najmniejsza liczba wczesniejszych porownan pary,
-    na koncu najmniejsza roznica ratingu.
+    Selection order: lowest total games in the pair first (sum of both tracks),
+    then the fewest previous comparisons of the pair, then the smallest rating
+    difference.
     """
     rng = rng or random.Random()
 
@@ -84,7 +87,7 @@ def _choose_balanced_pair(
     if len(pool) < 2:
         pool = sorted(candidates_list, key=lambda c: (c.games, c.rating))[:2]
 
-    # Losowa kolejnosc remisow, potem stabilne sortowanie po ratingu.
+    # Random tie order, then stable sorting by rating.
     pool = list(pool)
     rng.shuffle(pool)
     pool.sort(key=lambda c: c.rating)
@@ -119,9 +122,9 @@ def _choose_balanced_pair(
     if pair_count_provider is not None:
         counts = pair_count_provider([p[2] for p in raw_pairs]) or {}
 
-    # Najpierw laczna liczba gier pary (utwor z mniejsza liczba gier nie moze
-    # przegrac z para dwoch utworow z wieksza liczba gier), potem unikanie
-    # powtorek, a na koncu bliskosc ratingu.
+    # First the pair's total games (a track with fewer games cannot
+    # lose to a pair of two tracks with more games), then avoiding
+    # repeats, and finally rating closeness.
     min_total_games = min(p[4] for p in raw_pairs)
     at_min_games = [p for p in raw_pairs if p[4] == min_total_games]
     min_count = min(int(counts.get(p[2], 0)) for p in at_min_games)
@@ -182,11 +185,11 @@ def _choose_new_tracks_pair(
     lookahead: int = 2,
     exclude_pair: Optional[Pair] = None,
 ) -> Optional[Pair]:
-    """Jeden utwor z najmniejsza liczba gier + losowy przeciwnik.
+    """One track with the fewest games + a random opponent.
 
-    Celowo nie preferuje unikalnych par ani nie zmienia pierwszego utworu
-    tylko dlatego, ze byl juz porownywany: nowy utwor ma byc porownywany
-    wielokrotnie, dopoki ma najmniejsza liczbe gier.
+    Deliberately does not prefer unique pairs and does not change the first track
+    just because it was already compared: a new track should be compared
+    repeatedly while it has the fewest games.
     """
     del pair_count_provider, lookahead
     rng = rng or random.Random()
@@ -273,7 +276,7 @@ def focus_band_indices(
     mode: str,
     fraction: Optional[float] = None,
 ) -> Tuple[int, ...]:
-    """Zwraca indeksy pozycji (0 = szczyt rankingu) w pasie trybu Focus."""
+    """Return indices of positions (0 = top of the ranking) in the Focus mode band."""
     if mode not in FOCUS_MODES:
         raise ValueError(f"Nieznany tryb Focus: {mode}")
     if count <= 0:
@@ -358,8 +361,8 @@ def _focus_probabilities_cached(
     share: float,
 ) -> Tuple[float, ...]:
     if mode == "bottom":
-        # Dokładne lustrzane odbicie top: osobne rozwiązywanie decay dawało
-        # różnice na poziomie zaokrągleń float i łamało symetrię.
+        # Exact mirror image of top: solving decay separately caused
+        # float rounding differences and broke symmetry.
         return tuple(
             reversed(_focus_probabilities_cached(count, "top", fraction, share))
         )
@@ -375,13 +378,13 @@ def focus_probabilities(
     fraction: Optional[float] = None,
     share: Optional[float] = None,
 ) -> Tuple[float, ...]:
-    """Prawdopodobieństwa wyboru utworu wg pozycji w rankingu.
+    """Probability of picking a track by its ranking position.
 
-    ``top``: im wyżej, tym większa waga; ``bottom``: lustrzane odbicie;
-    ``middle``: największa waga na środku (rozkład Laplace'a). Wagi są
-    wykładnicze względem znormalizowanej pozycji, a tempo spadku jest
-    dobierane tak, by pas ``fraction`` (np. top 1/5) miał udział ``share``
-    (np. 80%) ważonych wyborów. Każda waga jest dodatnia.
+    ``top``: the higher, the greater the weight; ``bottom``: mirrored;
+    ``middle``: highest weight in the middle (Laplace distribution). Weights are
+    exponential in the normalized position, and the decay rate is chosen so that
+    the ``fraction`` band (e.g. top 1/5) accounts for ``share`` (e.g. 80%) of
+    weighted picks. Every weight is positive.
     """
     if mode not in FOCUS_MODES:
         raise ValueError(f"Nieznany tryb Focus: {mode}")
@@ -495,10 +498,10 @@ def _choose_focus_middle_one(
 
 
 def round_robin_schedule(track_keys: Sequence[str]) -> Tuple[Pair, ...]:
-    """Zwraca wszystkie unikalne pary skladu w kolejnosci metody kolowej.
+    """Return all unique pairs of the group in circle-method order.
 
-    Dla nieparzystej liczby utworow dochodzi fikcyjny wolny los (bye), ktory
-    jest pomijany w wyniku; kazda prawdziwa para wystepuje dokladnie raz.
+    For an odd number of tracks a bye is added and skipped in the result;
+    every real pair appears exactly once.
     """
     ordered = sorted(dict.fromkeys(track_keys))
     count = len(ordered)
@@ -598,8 +601,8 @@ def _choose_mini_tournament_pair(
     if exclude_pair is not None and len(schedule) > 1:
         excluded = _normalize_pair(*exclude_pair)
         if _normalize_pair(*pair) == excluded:
-            # Zachowujemy wszystkie unikalne pary w cyklu, przekladajac
-            # biezaca pare na koniec harmonogramu.
+            # Keep all unique pairs in the cycle, moving
+            # the current pair to the end of the schedule.
             schedule = schedule[1:] + schedule[:1]
             state.tournament_schedule = schedule
             pair = schedule[index]
@@ -679,10 +682,12 @@ MATCHMAKING_METHODS = {
 
 
 def get_matchmaking_methods() -> Tuple[MatchmakingMethod, ...]:
+    """Return all registered matchmaking methods in display order."""
     return tuple(MATCHMAKING_METHODS.values())
 
 
 def get_matchmaking_method(method_key: str) -> MatchmakingMethod:
+    """Return the registered method for key or raise ValueError."""
     try:
         return MATCHMAKING_METHODS[method_key]
     except KeyError as exc:
@@ -698,7 +703,7 @@ def choose_pair(
     method_key: str = DEFAULT_MATCHMAKING_METHOD,
     state: Optional[MatchmakingState] = None,
 ) -> Optional[Pair]:
-    """Wybiera parę przez zarejestrowaną metodę matchmakingu."""
+    """Choose a pair using the registered matchmaking method."""
     method = get_matchmaking_method(method_key)
     return method.choose(
         candidates,

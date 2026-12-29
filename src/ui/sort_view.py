@@ -1,4 +1,4 @@
-"""Okno Tkinter/ttk: porownywanie dwoch utworow, pasek postepu i status gotowosci."""
+"""Tkinter/ttk window: comparing two tracks, progress bar and ready status."""
 
 import queue
 import re
@@ -70,27 +70,27 @@ FONT_SMALL = ("Segoe UI", 10)
 FONT_VS = ("Segoe UI", 18, "bold")
 FONT_RANKING = ("Segoe UI", 10)
 FONT_RANKING_ELO = ("Segoe UI", 10, "bold")
-# F15: strzalka zmiany pozycji (zakomentowane po U16):
+# F15: position change arrow (commented out after U16):
 # FONT_RANKING_ARROW = ("Segoe UI", 9, "bold")
-# U16: liczba miejsc zmiany pozycji (+N/-N/0).
+# U16: position change amount (+N/-N/0).
 FONT_RANKING_CHANGE = ("Segoe UI", 9, "bold")
 
 TITLE_WRAP_PX = 320
 TITLE_MAX_LINES = 2
 TITLE_ELLIPSIS = "[...]"
-# Dwie linijki tytulu musza zmiescic sie w karcie razem z przyciskami playbacku.
+# Two title lines must fit in the card together with the playback buttons.
 DEFAULT_WINDOW_HEIGHT = 880
-# Minimum miesci karte z okladka MIN_CARD_COVER_SIZE i calym rzedem playbacku.
+# Minimum fits the card with MIN_CARD_COVER_SIZE cover and the whole playback row.
 MIN_WINDOW_HEIGHT = 680
-# Okładka na karcie sortowania kurczy sie razem z oknem (maks. z config.IMG_SIZE).
+# The sorting card cover shrinks with the window (max from config.IMG_SIZE).
 MIN_CARD_COVER_SIZE = 96
 CARD_COVER_RESIZE_DELAY_MS = RESIZE_DEBOUNCE_MS
-# Zapas na pasku zadania/ramce okna przy dopasowaniu startowej geometrii.
+# Margin for the taskbar/window frame when fitting initial geometry.
 WINDOW_SCREEN_MARGIN_X = 24
 WINDOW_SCREEN_MARGIN_Y = 100
-# Lewy panel rankingu (F6). U15: wezszy panel kosztem skracania tytulow.
+# Left ranking panel (F6). U15: narrower panel at the cost of earlier title truncation.
 RANKING_CANVAS_WIDTH = 440
-# Minimalna szerokosc panelu przy minimalnym oknie (stale kolumny bez zmian).
+# Minimum panel width at the minimum window size (fixed columns unchanged).
 RANKING_MIN_CANVAS_WIDTH = 320
 RANKING_RESIZE_DELAY_MS = RESIZE_DEBOUNCE_MS
 RANKING_ROW_HEIGHT = 28
@@ -99,11 +99,11 @@ RANKING_PADDING_X = 10
 RANKING_COVER_GAP = 8
 RANKING_ELO_WIDTH = 82
 RANKING_ELO_GAP = 8
-# Stala kolumna licznika gier: zmiana (1) na (10) nie przesuwa ELO ani odstepu.
+# Fixed games column: changing (1) to (10) does not move ELO or the gap.
 RANKING_GAMES_WIDTH = 44
 RANKING_ELO_GAMES_GAP = 8
 RANKING_HEADER_HEIGHT = 24
-# F15: numer pozycji jest w obu trybach; zmiana pozycji tylko w "Wstepnie posortowana".
+# F15: position number is shown in both modes; position change only in "Pre-sorted".
 RANKING_POSITION_COLUMN_WIDTH = 34
 RANKING_POSITION_GAP = 6
 RANKING_POSITION_RIGHT_X = RANKING_PADDING_X + RANKING_POSITION_COLUMN_WIDTH
@@ -116,13 +116,13 @@ RANKING_TEXT_MAX_WIDTH = (
     - RANKING_ELO_GAP
     - RANKING_PADDING_X
 )
-# F15: strzalka zmiany pozycji (zakomentowane po U16, by latwo wrocic):
+# F15: position change arrow (commented out after U16 so it is easy to restore):
 # RANKING_ARROW_WIDTH = 12
 # RANKING_ARROW_GAP = 6
 # RANKING_ARROW_CENTER_X = (
 #     RANKING_POSITION_RIGHT_X + RANKING_POSITION_GAP + RANKING_ARROW_WIDTH // 2
 # )
-# U16: stala kolumna na wielocyfrowa liczbe miejsc zmiany pozycji (+N/-N/0).
+# U16: fixed column for a multi-digit position change amount (+N/-N/0).
 RANKING_CHANGE_COLUMN_WIDTH = 38
 RANKING_CHANGE_GAP = 6
 RANKING_CHANGE_CENTER_X = (
@@ -147,34 +147,34 @@ RANKING_PRESORTED_TEXT_MAX_WIDTH = (
     - RANKING_ELO_GAP
     - RANKING_PADDING_X
 )
-# F15: poprzednie znaczniki strzalek (zakomentowane po U16):
+# F15: previous arrow markers (commented out after U16):
 # POSITION_ARROW_UP = "↑"
 # POSITION_ARROW_DOWN = "↓"
 # POSITION_ARROW_SAME = "-"
-# U16: brak zmiany / brak pozycji startowej.
+# U16: no change / no starting position.
 POSITION_CHANGE_SAME = "0"
 RANKING_ROW_BG = "#242424"
-# F23: delikatne tło wiersza trafionego przez wyszukiwarkę utworów.
+# F23: subtle background of a row matched by track search.
 RANKING_SEARCH_ROW_BG = "#2a4033"
-# Stały obszar na komunikaty (publikacja/reset): 2 linijki, żeby layout nie skakał.
+# Fixed area for notices (publish/reset): 2 lines so the layout does not jump.
 NOTICE_LINES = 2
-# Maks. szerokosc statusu odtwarzania w naglowku: zawsze jedna linia.
+# Max playback status width in the header: always one line.
 PLAYBACK_STATUS_MAX_PX = 460
 DEFAULT_WINDOW_WIDTH = 1540
-# U15: nizsze minimum (bylo 1320); wezszy ranking utrzymuje karty bez przycinania.
+# U15: lower minimum (was 1320); a narrower ranking keeps cards unclipped.
 MIN_WINDOW_WIDTH = 1240
-# Pionowe odstepy stalych wierszy karty (bez okladki), liczone przy skalowaniu.
+# Vertical gaps of fixed card rows (without the cover), included in scaling.
 CARD_ELO_BOTTOM_PAD = 3
 CARD_PLAY_ROW_TOP_PAD = 2
 CARD_VOTE_BUTTON_PAD_Y = 5
 
 
 def fit_ranking_width(window_width: int) -> int:
-    """Szerokosc panelu rankingu dopasowana do szerokosci okna (U15).
+    """Ranking panel width fitted to the window width (U15).
 
-    Przy domyslnym oknie (i szerszym) zostaje biezaca szerokosc domyslna;
-    przy zwezaniu okna panel zweza sie liniowo do minimum, zostawiajac wiecej
-    miejsca kartom i skracajac wczesniej tytuly w rankingu.
+    At the default (and wider) window the current default width stays; when
+    the window narrows the panel shrinks linearly to the minimum, leaving more
+    room for cards and truncating ranking titles earlier.
     """
     width = int(window_width)
     if width <= MIN_WINDOW_WIDTH:
@@ -196,11 +196,10 @@ def fit_cover_size(
     max_size: int,
     min_size: int = MIN_CARD_COVER_SIZE,
 ) -> int:
-    """Dobiera kwadratowa okladke do dostepnej szerokosci i wysokosci karty.
+    """Fit a square cover to the available card width and height.
 
-    `chrome_height` to suma wysokosci stalych elementow karty (bez okladki);
-    wynik jest ograniczony do `[min_size, max_size]` (z ochrona, gdy
-    `min_size > max_size`).
+    `chrome_height` is the total height of fixed card elements (without the cover);
+    the result is clamped to `[min_size, max_size]` (safe when `min_size > max_size`).
     """
     maximum = max(1, int(max_size))
     minimum = max(1, min(int(min_size), maximum))
@@ -210,7 +209,7 @@ def fit_cover_size(
 
 
 def fit_window_size(screen_width: int, screen_height: int) -> Tuple[int, int]:
-    """Startowy rozmiar okna: domyslny, ale dopasowany do mniejszego ekranu."""
+    """Initial window size: default, fitted to a smaller screen."""
     screen_width = max(1, int(screen_width))
     screen_height = max(1, int(screen_height))
     width = min(
@@ -225,18 +224,19 @@ def fit_window_size(screen_width: int, screen_height: int) -> Tuple[int, int]:
 
 
 def format_duration(duration_ms: int) -> str:
+    """Format milliseconds as m:ss."""
     total_seconds = max(0, int(duration_ms) // 1000)
     minutes, seconds = divmod(total_seconds, 60)
     return f"{minutes}:{seconds:02d}"
 
 
 def format_elo(rating: float) -> str:
-    """ELO do prezentacji w UI: liczba calkowita (obliczenia zostaja float)."""
+    """ELO for UI presentation: integer (computations stay float)."""
     return str(round_rating(rating))
 
 
 def format_progress_percent(percent: float) -> str:
-    """Procent postepu w UI: zakres 0-100, zaokraglenie w dol."""
+    """Progress percentage in the UI: 0-100 range, rounded down."""
     value = max(0.0, min(100.0, float(percent)))
     return f"{int(value)}%"
 
@@ -249,7 +249,7 @@ def format_reset_success(
     rating_mode: str = "default",
     language: str = "pl",
 ) -> str:
-    """Komunikat po udanym resecie: godzina, liczba utworow, tryb startowy i kopia."""
+    """Message after a successful reset: time, track count, starting mode and backup."""
     stamp = time.strftime("%H:%M") if timestamp is None else str(timestamp)
     backup = str(backup_path) if backup_path else "—"
     count = int(track_count)
@@ -282,7 +282,7 @@ def format_reset_success(
 
 
 def first_artist(artists, language: str = "pl") -> str:
-    """Pierwszy wykonawca z pola 'A, B, C' (tylko prezentacja, baza bez zmian)."""
+    """First artist from the 'A, B, C' field (presentation only, database unchanged)."""
     text = " ".join(str(artists or "").split())
     if not text:
         return tr("track.unknown_artist", language)
@@ -304,7 +304,7 @@ def _contains_title_sanitize_word(text: str) -> bool:
 
 
 def sanitize_title(title) -> str:
-    """Skraca tytul tylko w prezentacji: nawiasy i koncowy segment po myslniku."""
+    """Shorten title for presentation only: parentheses and trailing segment after a dash."""
     original = " ".join(str(title or "").split())
     if not original:
         return ""
@@ -338,27 +338,27 @@ def sanitize_title(title) -> str:
 
 
 def format_ranking_label(track, language: str = "pl") -> str:
-    """Wiersz rankingu: 'Artysta - Tytuł' z bezpiecznymi fallbackami."""
+    """Ranking row: 'Artist - Title' with safe fallbacks."""
     artist = first_artist(track.artists, language)
     title = sanitize_title(track.name) or "—"
     return f"{artist} - {title}"
 
 
 def normalize_search_text(text) -> str:
-    """Normalizuje tekst do wyszukiwania (NFC, bez wielkości liter, białe znaki)."""
+    """Normalize text for searching (NFC, case-insensitive, whitespace collapsed)."""
     clean = " ".join(str(text or "").split())
     return unicodedata.normalize("NFC", clean).casefold()
 
 
 def ranking_search_text(track, language: str = "pl") -> str:
-    """F23: tekst do wyszukania dla utworu: 'Artysta Tytuł' bez myślnika."""
+    """F23: text searched for a track: 'Artist Title' without a dash."""
     artist = first_artist(track.artists, language)
     title = sanitize_title(track.name)
     return normalize_search_text(f"{artist} {title}")
 
 
 def search_word_left_boundary(text: str, cursor: int) -> int:
-    """Poczatek slowa na lewo od kursora (z pominięciem spacji przed kursorem)."""
+    """Start of the word to the left of the cursor (skipping spaces before the cursor)."""
     index = max(0, min(int(cursor), len(text)))
     while index > 0 and text[index - 1].isspace():
         index -= 1
@@ -368,7 +368,7 @@ def search_word_left_boundary(text: str, cursor: int) -> int:
 
 
 def search_word_right_boundary(text: str, cursor: int) -> int:
-    """Koniec slowa na prawo od kursora wraz z nastepujacymi po nim spacjami."""
+    """End of the word to the right of the cursor plus following spaces."""
     index = max(0, min(int(cursor), len(text)))
     length = len(text)
     while index < length and text[index].isspace():
@@ -381,7 +381,7 @@ def search_word_right_boundary(text: str, cursor: int) -> int:
 
 
 def format_ranking_elo(track) -> str:
-    """ELO oraz liczba porownan utworu."""
+    """Track ELO and comparison count."""
     elo, games = format_ranking_elo_parts(track)
     return f"{elo} {games}"
 
@@ -407,6 +407,7 @@ def selected_ranking_text(rows: List[dict], start, end) -> str:
 
 
 def format_sync_changes(sync, language: str = "en") -> str:
+    """Format a short human-readable list of sync changes."""
     parts = []
     if sync.new_keys:
         parts.append(tr("sync.new", language, count=len(sync.new_keys)))
@@ -420,12 +421,12 @@ def format_sync_changes(sync, language: str = "en") -> str:
 
 
 def format_ranking_elo_parts(track) -> Tuple[str, str]:
-    """Oddziela ELO od licznika gier, by mozna je bylo kolorowac niezaleznie."""
+    """Split ELO and games count so they can be colored independently."""
     return format_elo(track.rating), f"({int(track.games)})"
 
 
 def ranking_text_max_width(canvas_width: int, presorted: bool = False) -> int:
-    """Szerokosc kolumny tytulu rankingu przy danej szerokosci panelu."""
+    """Width of the ranking title column at the given panel width."""
     text_x = RANKING_PRESORTED_TEXT_X if presorted else RANKING_TEXT_X
     return max(
         0,
@@ -443,11 +444,11 @@ def ranking_elo_games_positions(
     measure,
     canvas_width: int = RANKING_CANVAS_WIDTH,
 ) -> Tuple[float, float, float, float]:
-    """Stale pozycje ELO i licznika gier w wierszu rankingu.
+    """Fixed positions of ELO and games count in a ranking row.
 
-    ELO jest wyrownane do prawej stalej kolumny, a licznik gier zaczyna sie
-    po stalym odstepie od niej (wyrownany do lewej), wiec zmiana liczby cyfr
-    licznika nie przesuwa ELO ani odstepu miedzy nimi.
+    ELO is right-aligned in a fixed column, and the games count starts after a
+    fixed gap from it (left-aligned), so changing the number of digits in the
+    count does not move ELO or the gap between them.
     """
     games_left_x = int(canvas_width) - RANKING_PADDING_X - RANKING_GAMES_WIDTH
     elo_right_x = games_left_x - RANKING_ELO_GAMES_GAP
@@ -457,16 +458,16 @@ def ranking_elo_games_positions(
 
 
 def format_ranking_position(position: int) -> str:
-    """Aktualna pozycja 1-based do prawej kolumny o stalej szerokosci 4 znakow."""
+    """Current 1-based position right-aligned in a fixed 4-character column."""
     return f"{int(position):>4d}"
 
 
-# F15: poprzedni wskaznik strzalka (zakomentowany po U16):
+# F15: previous arrow indicator (commented out after U16):
 # def ranking_position_arrow(
 #     current_position: int,
 #     starting_position: Optional[int],
 # ) -> Tuple[str, str]:
-#     """Zwraca `(znak, kolor)` wskaznika F15: wyzej nizej / bez zmian."""
+#     """Return `(marker, color)` for the F15 indicator: up / down / unchanged."""
 #     if starting_position is None:
 #         return POSITION_ARROW_SAME, MUTED
 #     current = int(current_position)
@@ -480,7 +481,7 @@ def ranking_position_change(
     current_position: int,
     starting_position: Optional[int],
 ) -> Tuple[str, str]:
-    """Zwraca `(liczba miejsc, kolor)` zmiany U16: `+N`, `-N` albo `0`."""
+    """Return `(places, color)` for the U16 change: `+N`, `-N` or `0`."""
     if starting_position is None:
         return POSITION_CHANGE_SAME, MUTED
     current = int(current_position)
@@ -498,12 +499,12 @@ def ranking_elo_color(
     initial_rating: float,
     highlight: Optional[str] = None,
 ) -> str:
-    """Kolor ELO w rankingu.
+    """ELO color in the ranking.
 
-    - kolor `highlight` dla utworow z ostatniego porownania, znika przy
-      nastepnym porownaniu (zielony/czerwony dla wyboru, zolty dla remisu),
-    - zolty dla utworow z domyslnym ELO (0 gier, rating startowy),
-    - neutralny dla pozostalych.
+    - `highlight` color for tracks from the last comparison, cleared on the
+      next comparison (green/red for a pick, yellow for a draw),
+    - yellow for tracks with default ELO (0 games, initial rating),
+    - neutral for the rest.
     """
     if highlight is not None:
         return highlight
@@ -513,7 +514,7 @@ def ranking_elo_color(
 
 
 def _line_with_ellipsis(line: str, ellipsis: str, max_width: int, measure) -> str:
-    """Skraca `line` tak, by po dodaniu ` [... ]` zmiescila sie w `max_width`."""
+    """Shorten `line` so that after adding ` [...]` it fits in `max_width`."""
     suffix = f" {ellipsis}" if line else ellipsis
     if measure(line + suffix) <= max_width:
         return line + suffix
@@ -538,10 +539,10 @@ def fit_title_lines(
     max_lines: int = TITLE_MAX_LINES,
     ellipsis: str = TITLE_ELLIPSIS,
 ) -> str:
-    """Zawija tytul do co najwyzej `max_lines` linii; nadmiar konczy `[...]`.
+    """Wrap a title into at most `max_lines` lines; overflow ends with `[...]`.
 
-    Kazda zwrocona linia (poza skrajnie waskim kontenerem) ma szerokosc
-    <= `max_width` wg `measure`. Zwraca linie rozdzielone znakiem nowej linii.
+    Every returned line (except in an extremely narrow container) has width
+    <= `max_width` according to `measure`. Returns lines separated by a newline.
     """
     clean = " ".join(str(text or "").split())
     if not clean:
@@ -571,7 +572,7 @@ def fit_title_lines(
                 break
             continue
 
-        # Pojedyncze slowo szersze niz linia — dzielimy je na kawalki.
+        # A single word wider than the line — split it into chunks.
         cut = len(word)
         while cut > 1 and measure(word[:cut]) > max_width:
             cut -= 1
@@ -591,7 +592,7 @@ def fit_title_lines(
             lines.append(current)
         return "\n".join(lines[:max_lines])
 
-    # Po przerwaniu `lines` ma `max_lines` pelnych linii — ostatnia dostaje `[...]`.
+    # After truncation `lines` has `max_lines` full lines — the last gets `[...]`.
     last = lines[-1] if lines else ""
     kept = lines[:-1] if lines else []
     kept.append(_line_with_ellipsis(last, ellipsis, max_width, measure))
@@ -599,12 +600,12 @@ def fit_title_lines(
 
 
 class FixedLinesLabel:
-    """Etykieta o stałej wysokości `max_lines` linijek.
+    """Label with a fixed height of `max_lines` lines.
 
-    Wysokość jest zarezerwowana z góry i nie zależy od długości tekstu, więc
-    pojawienie się/zmiana komunikatu nigdy nie przesuwa reszty layoutu. Tekst
-    zmiennej `variable` jest zawijany do bieżącej szerokości i skracany znakiem
-    `…`, jeśli nie mieści się w `max_lines`. Sama zmienna zachowuje pełny tekst.
+    Height is reserved upfront and does not depend on text length, so showing or
+    changing a message never shifts the rest of the layout. The text of `variable`
+    is wrapped to the current width and shortened with `…` when it does not fit
+    `max_lines`. The variable itself keeps the full text.
     """
 
     def __init__(
@@ -618,12 +619,13 @@ class FixedLinesLabel:
         fg: str = MUTED,
         anchor: str = "w",
     ):
+        """Create a label with reserved height and wrap-to-width text."""
         self._source = variable
         self._font = font
         self._max_lines = max(1, int(max_lines))
         self._width = 0
         height = self._max_lines * int(font.metrics("linespace")) + 4
-        # pack_propagate(False): wysokosc jest stala, a szerokosc narzuca rodzic.
+        # pack_propagate(False): height is fixed and width comes from the parent.
         self.frame = tk.Frame(parent, bg=bg, height=height)
         self.frame.pack_propagate(False)
         self.label = CopyableText(
@@ -663,6 +665,7 @@ class FixedLinesLabel:
 
 
 class SortView:
+    """Main sorting screen: comparison cards, ranking panel, controls and shortcuts."""
     def __init__(
         self,
         root: tk.Tk,
@@ -681,6 +684,7 @@ class SortView:
         tooltips_enabled: bool = True,
         on_tooltips_enabled_change: Optional[Callable[[bool], None]] = None,
     ):
+        """Store dependencies, initialize state, build styles/layout and start polling."""
         self.root = root
         self.session = session
         self.playlist_name = playlist_name
@@ -697,7 +701,7 @@ class SortView:
         self._tooltips = TooltipManager(
             self.root, enabled=self._tooltips_enabled
         )
-        # Ulotna mapa track_key -> is_playable z pobranej playlisty.
+        # Transient map track_key -> is_playable from the fetched playlist.
         self.track_availability: Dict[str, bool] = dict(track_availability or {})
         self._on_back_callback = on_back
         self._manage_window = bool(manage_window)
@@ -749,7 +753,7 @@ class SortView:
         self._publishing = False
         self._publish_waiting_for_vote = False
 
-        # Lewy panel rankingu (F6): stan kolorow i mini okladek.
+        # Left ranking panel (F6): colors state and mini covers.
         self._ranking_tracks: List = []
         self._ranking_copy_rows: List[dict] = []
         self._ranking_selection_start: Optional[Tuple[int, int]] = None
@@ -766,12 +770,12 @@ class SortView:
         self._mini_fetching = False
         self._ranking_photo_items: Dict[str, List[int]] = {}
         self._ranking_content_height = 0
-        # F23: stan wyszukiwarki utworow w rankingu.
+        # F23: track search state in the ranking.
         self._search_placeholder_active = False
         self._search_query: Optional[str] = None
         self._search_match_key: Optional[str] = None
         self._search_no_results = False
-        # Wspolny obszar komunikatow: aktywny jest ostatnio ustawiony niepusty tekst.
+        # Shared notice area: the last non-empty text set is active.
         self._notice_source: Optional[str] = None
 
         self.header_stats_var = tk.StringVar(value="")
@@ -797,7 +801,7 @@ class SortView:
         self._small_font = tkfont.Font(root=self.root, font=FONT_SMALL)
         self._status_font = tkfont.Font(root=self.root, font=FONT_STATUS)
         self._small_linespace = int(self._small_font.metrics("linespace"))
-        # Rezerwacja stalej wysokosci na komunikaty (2 linie + margines).
+        # Reserve a fixed height for notices (2 lines + margin).
         self._notice_height = NOTICE_LINES * self._small_linespace + 4
         self._setup_window()
         self._build_styles()
@@ -809,7 +813,7 @@ class SortView:
         self._schedule_cover_resize()
         self._poll_queues()
 
-    # -- okno i styl -------------------------------------------------------
+    # -- window and style ---------------------------------------------------
 
     def _setup_window(self) -> None:
         self.root.title(tr("app.sort_title", self.language, name=self.playlist_name))
@@ -825,6 +829,7 @@ class SortView:
         self.root.minsize(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
 
     def set_language(self, language: str) -> None:
+        """Apply a language to all sorter texts, labels and controls."""
         language = normalize_language(language)
         if language == self.language:
             return
@@ -892,6 +897,7 @@ class SortView:
             self.set_tooltips_enabled(bool(enabled))
 
     def set_tooltips_enabled(self, enabled: bool) -> None:
+        """Enable or disable hover tooltips in the sorter."""
         enabled = bool(enabled)
         self._tooltips_enabled = enabled
         if hasattr(self, "tooltips_toggle"):
@@ -1119,8 +1125,8 @@ class SortView:
         inner = tk.Frame(frame, bg=CARD_BG)
         inner.pack(fill="both", expand=True)
         inner.grid_columnconfigure(0, weight=1)
-        # Wiersz 6 to elastyczny odstep: okładka i tytuł są zawsze na górze,
-        # a przyciski zawsze na dole karty — niezaleznie od dlugosci tekstow.
+        # Row 6 is a flexible spacer: cover and title are always at the top,
+        # and buttons are always at the bottom of the card — regardless of text length.
         inner.grid_rowconfigure(6, weight=1)
 
         header_row = tk.Frame(inner, bg=CARD_BG)
@@ -1304,14 +1310,14 @@ class SortView:
         self.container.pack(fill="both", expand=True)
         layout = tk.Frame(self.container, bg=BASE_BG)
         layout.pack(fill="both", expand=True)
-        # Naglowek i glowna tresc dziela te same dwie kolumny grida, wiec
-        # pionowy podzial nad rankingiem wypada dokladnie nad granica rankingu
-        # i kart porownania (rowniez przy responsywnym zwezaniu rankingu).
+        # Header and main content share the same two grid columns, so the vertical
+        # split above the ranking falls exactly on the ranking/comparison boundary
+        # (also when the ranking narrows responsively).
         layout.grid_columnconfigure(0, weight=0)
         layout.grid_columnconfigure(1, weight=1)
         layout.grid_rowconfigure(2, weight=1)
 
-        # Lewa czesc naglowka (nad rankingiem): nazwa playlisty, ID i liczniki.
+        # Left header part (above the ranking): playlist name, ID and counters.
         header_left = tk.Frame(layout, bg=BASE_BG)
         header_left.grid(
             row=0, column=0, sticky="nsew", padx=(16, 12), pady=(16, 6)
@@ -1343,8 +1349,8 @@ class SortView:
         ).pack(side="top", fill="x", anchor="w", pady=(2, 0))
         header_left.bind("<Configure>", self._on_header_left_configure)
 
-        # Prawa czesc naglowka (nad kartami): akcje + jezyk, pod nimi dobor
-        # par + auto-pauza/pauza, a pod spodem status odtwarzania.
+        # Right header part (above the cards): actions + language, below them
+        # pairing + auto-pause/pause, and below that playback status.
         header_right = tk.Frame(layout, bg=BASE_BG)
         header_right.grid(
             row=0, column=1, sticky="nsew", padx=(0, 24), pady=(16, 6)
@@ -1510,20 +1516,19 @@ class SortView:
             row=1, column=0, columnspan=2, sticky="ew", padx=(16, 24)
         )
 
-        # Lewa kolumna: ranking na calej wysokosci, pod naglowkiem.
+        # Left column: ranking for the full height, below the header.
         self.ranking_panel = self._make_ranking_panel(layout)
         self.ranking_panel.grid(
             row=2, column=0, sticky="nsew", padx=(16, 12), pady=(8, 12)
         )
 
-        # Prawa kolumna: karty porownania na gorze, sterowanie pod nimi.
+        # Right column: comparison cards on top, controls below them.
         right = tk.Frame(layout, bg=BASE_BG)
         right.grid(
             row=2, column=1, sticky="nsew", padx=(0, 24), pady=(8, 12)
         )
 
-        # Sterowanie pakujemy jako pierwsze (side="bottom"), zeby karty dostaly
-        # cala reszte miejsca.
+        # Pack controls first (side="bottom") so the cards get all remaining space.
         controls = self._build_controls(right)
         controls.pack(side="bottom", fill="x", pady=(10, 0))
 
@@ -1572,7 +1577,7 @@ class SortView:
         self._schedule_ranking_resize()
 
     def _cancel_after_job(self, attribute: str) -> None:
-        """Anuluje zaplanowane zadanie `after` (trailing debounce resize)."""
+        """Cancel a scheduled `after` job (trailing debounce resize)."""
         job = getattr(self, attribute, None)
         if job is None:
             return
@@ -1585,8 +1590,8 @@ class SortView:
     def _schedule_ranking_resize(self) -> None:
         if getattr(self, "_shutdown", False):
             return
-        # Trailing debounce: kazde <Configure> przesuwa termin, wiec pelny
-        # render rankingu wykonuje sie raz po zakonczeniu przeciagania.
+        # Trailing debounce: every <Configure> resets the timer, so the full
+        # ranking render runs once after dragging ends.
         self._cancel_after_job("_ranking_resize_job")
         try:
             self._ranking_resize_job = self.root.after(
@@ -1638,11 +1643,10 @@ class SortView:
             self.title_label.set_text(fitted, copy_text=self.playlist_name)
 
     def _build_controls(self, parent: tk.Frame) -> tk.Frame:
-        """Kompaktowy panel sterowania (postep, akcje, komunikaty) pod kartami.
+        """Compact control panel (progress, actions, notices) below the cards.
 
-        Wysokosc panelu jest stala: wszystkie komunikaty maja z gory
-        zarezerwowane miejsce, wiec ich pojawienie sie nie przesuwa kart ani
-        rankingu.
+        Panel height is fixed: all notices have space reserved upfront,
+        so their appearance does not move the cards or the ranking.
         """
         controls = tk.Frame(
             parent,
@@ -1735,7 +1739,7 @@ class SortView:
             self.reset_removal_button,
             lambda: tr("sort.tip_reset_marks", self.language),
         )
-        # Status gotowosci: zawsze jedna linia (skracany wielokropkiem).
+        # Ready status: always one line (shortened with an ellipsis).
         ready_notice = FixedLinesLabel(
             action_row,
             variable=self.ready_text_var,
@@ -1749,9 +1753,9 @@ class SortView:
         )
         self.ready_label = ready_notice.label
 
-        # Wspolny, staly obszar komunikatow publikacji/resetu (2 linijki).
-        # Obie etykiety istnieja rownoczesnie w tej samej komorce grida;
-        # widoczna jest ta, ktora zostala ostatnio ustawiona (lift).
+        # Shared fixed notice area for publish/reset (2 lines).
+        # Both labels coexist in the same grid cell;
+        # the one set most recently is shown on top (lift).
         notice = tk.Frame(controls, bg=PANEL_BG, height=self._notice_height)
         notice.pack_propagate(False)
         notice.pack(fill="x", pady=(4, 0))
@@ -1823,7 +1827,7 @@ class SortView:
         )
         self.ranking_title_label.pack(side="left")
 
-        # F23: male pole wyszukiwania obok naglowka rankingu.
+        # F23: small search field next to the ranking header.
         self._search_placeholder_active = True
         self.search_var = tk.StringVar(
             master=self.root,
@@ -1866,8 +1870,8 @@ class SortView:
             can_show=lambda: not self._search_entry_has_focus(),
         )
 
-        # F24: atrybucja Spotify w stopce panelu rankingu (biale logo na #121212,
-        # strefa ochronna 14 px = polowa wysokosci ikony).
+        # F24: Spotify attribution in the ranking panel footer (white logo on #121212,
+        # 14 px exclusion zone = half the icon height).
         branding_footer = tk.Frame(panel, bg=BASE_BG)
         branding_footer.pack(side="bottom", fill="x")
         self.spotify_link = SpotifyLink(
@@ -1910,7 +1914,7 @@ class SortView:
         canvas.configure(yscrollcommand=scrollbar.set)
         canvas.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
-        # Przy zmianie wysokosci panelu scrollregion musi nadazac za oknem.
+        # When the panel height changes, scrollregion must follow the window.
         canvas.bind(
             "<Configure>", lambda e: self._update_ranking_scrollregion(e.height)
         )
@@ -1926,11 +1930,11 @@ class SortView:
         return panel
 
     def _update_ranking_scrollregion(self, view_height: Optional[int] = None) -> None:
-        """Ustawia scrollregion nie nizszy niz widoczny obszar listy.
+        """Set scrollregion to at least the visible list area.
 
-        Gdy region jest nizszy niz okno (krotka lista), Tk pozwala przewinac
-        widok powyzej pierwszego wiersza i pokazuje puste pole. Region o
-        wysokosci co najmniej okna calkiem wylacza wtedy przewijanie.
+        When the region is lower than the window (short list), Tk allows scrolling
+        the view above the first row and shows empty space. A region at least as
+        tall as the window completely disables scrolling in that case.
         """
         canvas = self.ranking_canvas
         if view_height is None:
@@ -1946,7 +1950,7 @@ class SortView:
     def _scroll_ranking(self, units: int) -> str:
         canvas = self.ranking_canvas
         top, bottom = canvas.yview()
-        # Na krawedzi (lub gdy lista miesci sie w oknie) nie ma dokad przewijac.
+        # At the edge (or when the list fits in the window) there is nowhere to scroll.
         if (units < 0 and top <= 1e-9) or (units > 0 and bottom >= 1.0 - 1e-9):
             return "break"
         canvas.yview_scroll(units, "units")
@@ -1957,7 +1961,7 @@ class SortView:
             return self._scroll_ranking(-3 if event.delta > 0 else 3)
         return "break"
 
-    # -- F23: wyszukiwarka utworow w rankingu ------------------------------
+    # -- F23: track search in the ranking ---------------------------------
 
     def _on_search_focus_in(self, _event=None) -> None:
         tooltips = getattr(self, "_tooltips", None)
@@ -1984,7 +1988,7 @@ class SortView:
             pass
 
     def _set_search_no_results(self, active: bool) -> None:
-        """F23: czerwona ramka pola wyszukiwania, gdy Enter nie znalazl trafien."""
+        """F23: red search field border when Enter found no matches."""
         active = bool(active)
         if getattr(self, "_search_no_results", False) == active:
             return
@@ -2033,7 +2037,7 @@ class SortView:
         ]
 
     def _blur_search_entry(self, target=None) -> bool:
-        """F23: zdejmuje fokus z pola wyszukiwania (Esc lub klik poza polem)."""
+        """F23: remove focus from the search field (Esc or click outside)."""
         if getattr(self, "search_entry", None) is None:
             return False
         candidates = []
@@ -2079,7 +2083,7 @@ class SortView:
         return None
 
     def _on_root_click(self, event) -> None:
-        """F23: klik poza polem wyszukiwania odbiera mu fokus; F20 zamyka dymek."""
+        """F23: click outside the search field removes its focus; F20 closes tooltips."""
         tooltips = getattr(self, "_tooltips", None)
         if tooltips is not None:
             tooltips.handle_root_click(event)
@@ -2212,7 +2216,7 @@ class SortView:
         top_pixel = max(0.0, min(top_pixel, max_top))
         canvas.yview_moveto(top_pixel / region_height)
 
-    # -- lewy panel rankingu (F6, tylko odczyt) ----------------------------
+    # -- left ranking panel (F6, read-only) --------------------------------
 
     def _mini_placeholder_photo(self) -> ImageTk.PhotoImage:
         if self._mini_placeholder is None:
@@ -2389,7 +2393,7 @@ class SortView:
                     tags=("ranking_search_hit", f"key:{track.track_key}"),
                 )
 
-            # Numer porzadkowy jest w obu trybach; zmiana pozycji tylko w presorted.
+            # Position number is shown in both modes; position change only in presorted.
             canvas.create_text(
                 RANKING_POSITION_RIGHT_X,
                 center_y,
@@ -2400,7 +2404,7 @@ class SortView:
                 tags=("ranking_position", f"key:{track.track_key}"),
             )
             if presorted:
-                # F15 (poprzednio): strzalka zmiany pozycji.
+                # F15 (previously): position change arrow.
                 # arrow, arrow_color = ranking_position_arrow(
                 #     position, start_positions.get(track.track_key)
                 # )
@@ -2600,8 +2604,8 @@ class SortView:
         low, high = sorted((start[0], end[0]))
         for row_index in range(low, high + 1):
             y = row_index * RANKING_ROW_HEIGHT
-            # U15/U16: zaznaczanie zaczyna sie przy etykiecie w aktualnym ukladzie
-            # (w presorted jest przesunieta przez kolumne zmiany pozycji).
+            # U15/U16: selection starts at the label in the current layout
+            # (in presorted it is shifted by the position change column).
             if row_index < len(self._ranking_copy_rows):
                 text_x = self._ranking_copy_rows[row_index]["label_x"]
             else:
@@ -2713,14 +2717,14 @@ class SortView:
         )
 
     def _run_shortcut(self, action, *args) -> str:
-        # F23: pisanie i poruszanie sie po polu wyszukiwania nie moze glosowac,
-        # pauzowac ani uruchamiac playbacku.
+        # F23: typing and moving in the search field must not vote,
+        # pause or start playback.
         if self._search_entry_has_focus():
             return "break"
         action(*args)
         return "break"
 
-    # -- okładki -----------------------------------------------------------
+    # -- covers -------------------------------------------------------------
 
     def _on_card_resize(self, _event=None) -> None:
         if self._shutdown:
@@ -2730,8 +2734,8 @@ class SortView:
     def _schedule_cover_resize(self) -> None:
         if self._shutdown:
             return
-        # Trailing debounce: podczas przeciagania okna timer jest przesuwany,
-        # a okładki przeliczamy dopiero po ustaniu zmian rozmiaru.
+        # Trailing debounce: while the window is dragged the timer is reset,
+        # and covers are recalculated only after resizing stops.
         self._cancel_after_job("_cover_resize_job")
         try:
             self._cover_resize_job = self.root.after(
@@ -2857,7 +2861,7 @@ class SortView:
                 )
                 return ImageTk.PhotoImage(fitted)
         except Exception:
-            # Uszkodzony plik w cache usuwamy, zeby mozna bylo pobrac ponownie.
+            # Delete a corrupted cache file so it can be downloaded again.
             try:
                 Path(path).unlink()
             except OSError:
@@ -2962,7 +2966,7 @@ class SortView:
     # -- playback ----------------------------------------------------------
 
     def _fit_one_line(self, text: str, max_px: int) -> str:
-        """Skraca tekst do jednej linii o szerokosci <= max_px (koniec: `…`)."""
+        """Shorten text to one line with width <= max_px (ending with `…`)."""
         return fit_title_lines(
             text,
             max_px,
@@ -2978,7 +2982,7 @@ class SortView:
         spec=None,
         auto_warning: bool = False,
     ) -> None:
-        # Status jest zawsze jedna linia, wiec naglowek (i reszta layoutu) nie skacze.
+        # Status is always one line, so the header (and the rest of the layout) does not jump.
         fitted = self._fit_one_line(text, PLAYBACK_STATUS_MAX_PX)
         self.playback_status_var.set(fitted)
         if spec is not None:
@@ -3019,7 +3023,7 @@ class SortView:
         return f"{prefix}{short_name}{suffix}"
 
     def _is_track_unavailable(self, track) -> bool:
-        """True, gdy utwór `spotify:track:` ma wczesniej wykryte `is_playable=False`."""
+        """True when a `spotify:track:` track is already known to have `is_playable=False`."""
         if track is None:
             return False
         uri = str(getattr(track, "uri", None) or "")
@@ -3036,7 +3040,7 @@ class SortView:
         return False
 
     def _has_available_playback(self, track) -> bool:
-        """True, gdy utwor ma zrodlo mozliwe do odtworzenia przez Spotify."""
+        """True when the track has a source Spotify can play."""
         if track is None:
             return False
         if bool(getattr(track, "is_local", False)):
@@ -3111,7 +3115,7 @@ class SortView:
             return
 
         self._playback_pending += 1
-        # Optymistycznie: jesli play sie uda, auto-pauza po glosie zadziala.
+        # Optimistically: if playback succeeds, auto-pause after voting will work.
         self._playback_active = True
         self._set_playback_status(
             tr("playback.connecting", self.language),
@@ -3154,7 +3158,7 @@ class SortView:
             self._on_back_callback()
 
     def shutdown(self) -> None:
-        """Zatrzymuje petle UI tej instancji i usuwa jej widgety (F11)."""
+        """Stop this instance's UI loop and destroy its widgets (F11)."""
         self._shutdown = True
         if self._cover_resize_job is not None:
             try:
@@ -3287,10 +3291,10 @@ class SortView:
                     ("error", event[1], event[2]),
                 )
             elif kind == "auto_pause_error":
-                # Auto-pauza nie moze blokowac ani zasmiecac przeplywu glosowania.
+                # Auto-pause must not block or pollute the voting flow.
                 pass
 
-    # -- publikacja --------------------------------------------------------
+    # -- publication -------------------------------------------------------
 
     def _fallback_notice_source(self) -> Optional[str]:
         for source, variable in (
@@ -3330,13 +3334,13 @@ class SortView:
         self._refresh_notice()
 
     def _refresh_notice(self) -> None:
-        """Pokazuje w wspolnym obszarze komunikat publikacji, resetu albo importu."""
+        """Show a publish, reset or import notice in the shared area."""
         source = self._notice_source
         if source not in ("publish", "reset", "import"):
             source = "publish"
         self._notice_frames[source].lift()
 
-    # -- reset ratingow (F5.5) ---------------------------------------------
+    # -- rating reset (F5.5) -----------------------------------------------
 
     def _reset_ratings(self) -> None:
         if self._publishing:
@@ -3640,7 +3644,7 @@ class SortView:
         error_code: str = "error",
     ) -> None:
         if error_message is None:
-            # Po udanej publikacji przycisk zostaje zablokowany do nastepnego glosu.
+            # After a successful publication the button stays locked until the next vote.
             self._publish_waiting_for_vote = True
         self._set_controls_locked(False)
         self.session.reload()
@@ -3741,7 +3745,7 @@ class SortView:
             self.language,
         )
 
-    # -- renderowanie i glosy ---------------------------------------------
+    # -- rendering and votes -----------------------------------------------
 
     def _fit_title(self, title: str) -> str:
         return fit_title_lines(
@@ -3865,7 +3869,7 @@ class SortView:
         self._return_focus_from_matchmaking()
 
     def _return_focus_from_matchmaking(self) -> None:
-        """Zamyka popup dropdownu, czyści zaznaczenie i przenosi fokus na ranking."""
+        """Close the dropdown popup, clear selection and move focus to the ranking."""
         self._matchmaking_click_interaction = False
         selector = getattr(self, "matchmaking_selector", None)
 
@@ -3885,7 +3889,7 @@ class SortView:
                 selector.tk.call("ttk::combobox::Unpost", selector._w)
             except (AttributeError, tk.TclError):
                 pass
-        # Zaznaczenie tekstu w readonly Combobox zostaje po wyborze (szare tło).
+        # Text selection in a readonly Combobox remains after choosing (gray background).
         clear_selector_selection()
         target = getattr(self, "ranking_canvas", None)
         if target is None:
@@ -3905,8 +3909,8 @@ class SortView:
         root = getattr(self, "root", None)
         if root is not None and hasattr(root, "after_idle"):
             try:
-                # TCombobox po zdarzeniu <<ComboboxSelected>> sam przywraca
-                # fokus na siebie, więc przenosimy go dopiero po jego obsłudze.
+                # TCombobox restores focus to itself after <<ComboboxSelected>>,
+                # so we move focus only after it handles the event.
                 root.after_idle(focus_target)
                 return
             except tk.TclError:
@@ -3968,7 +3972,7 @@ class SortView:
             self._request_pause(silent=True)
         self._publish_waiting_for_vote = False
         if self.reset_status_var.get():
-            # Powiadomienie o resecie znika po nastepnym udanym porownaniu.
+            # The reset notice disappears after the next successful comparison.
             self._set_reset_status("", MUTED)
         if result.is_draw:
             self._ranking_highlights = {

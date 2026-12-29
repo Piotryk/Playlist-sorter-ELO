@@ -1,10 +1,9 @@
-"""Publikacja posortowanej kolejnosci na playliste Spotify.
+"""Publish the sorted order to a Spotify playlist.
 
-- `build_target_order`: kolejnosc docelowa (primary wg ELO, duplikaty na koncu).
-- `plan_reorders` / `simulate_reorder`: plan pojedynczych przesuniec z lokalna
-  symulacja listy (semantyka `insert_before` liczona wzgledem listy sprzed ruchu).
-- `Publisher`: swiezy odczyt playlisty -> sync -> plan -> reorder -> odczyt
-  kontrolny -> sync -> `PublishResult`.
+- `build_target_order`: target order (primaries by ELO, duplicates at the end).
+- `plan_reorders` / `simulate_reorder`: plan individual moves with a local
+  list simulation (`insert_before` semantics are relative to the list before the move).
+- `Publisher`: fresh playlist read -> sync -> plan -> reorder -> read-back -> sync -> `PublishResult`.
 """
 
 from dataclasses import dataclass
@@ -15,9 +14,10 @@ from models import PlaylistItem, Rating, SyncResult
 
 
 class PublishError(Exception):
-    """Blad publikacji z komunikatem gotowym do pokazania uzytkownikowi."""
+    """Publication error with a message ready to show to the user."""
 
     def __init__(self, message: str, code: str = "error"):
+        """Store the error code and message."""
         super().__init__(message)
         self.message = message
         self.code = code
@@ -25,6 +25,7 @@ class PublishError(Exception):
 
 @dataclass(frozen=True)
 class PublishResult:
+    """Outcome of a successful publication including the final playlist snapshot."""
     operations: int
     total_items: int
     verified: bool
@@ -41,7 +42,7 @@ def build_target_order(
     items: Sequence[PlaylistItem],
     ratings_by_key: Mapping[str, Rating],
 ) -> List[PlaylistItem]:
-    """Kolejnosc docelowa: primary po (-rating, -wins, pozycja), potem duplikaty."""
+    """Target order: primaries by (-rating, -wins, position), then duplicates."""
     ordered = sorted(items, key=lambda item: item.position)
     primaries: List[PlaylistItem] = []
     duplicates: List[PlaylistItem] = []
@@ -67,10 +68,11 @@ def simulate_reorder(
     insert_before: int,
     range_length: int = 1,
 ) -> List[str]:
-    """Symuluje pojedyncze przesuniecie Spotify na liscie kluczy.
+    """Simulate a single Spotify move on the list of keys.
 
-    `insert_before` to pozycja w liscie sprzed operacji (0..N); jesli wypada po
-    `range_start`, po wyjeciu bloku efektywny cel przesuwa sie o `range_length`.
+    `insert_before` is a position in the list before the operation (0..N); if it
+    lands after `range_start`, after removing the block the effective target
+    shifts by `range_length`.
     """
     items = list(keys)
     n = len(items)
@@ -99,10 +101,10 @@ def plan_reorders(
     current_keys: Sequence[str],
     target_keys: Sequence[str],
 ) -> List[Tuple[int, int]]:
-    """Zwraca liste par `(range_start, insert_before)` dla `range_length=1`.
+    """Return a list of `(range_start, insert_before)` pairs for `range_length=1`.
 
-    Kazda para przenosi element z `range_start` przed pozycje `insert_before`
-    (w ukladzie sprzed ruchu). Symulacja na zywo gwarantuje zgodnosc z celem.
+    Each pair moves the element at `range_start` before `insert_before`
+    (using the layout before the move). A live simulation guarantees the target is reached.
     """
     current = list(current_keys)
     target = list(target_keys)
@@ -116,7 +118,7 @@ def plan_reorders(
         raise ValueError("Kolejnosc docelowa nie jest permutacja biezacej")
 
     operations: List[Tuple[int, int]] = []
-    # Jednorazowa operacja publikacji (N <= ~300): O(N^2) na liscie Pythona jest tanie.
+    # One-off publish operation (N <= ~300): O(N^2) on a Python list is cheap.
     for target_index, key in enumerate(target):
         current_index = current.index(key)
         if current_index == target_index:
@@ -134,7 +136,7 @@ def plan_reorders(
 
 
 def describe_sync_changes(sync: SyncResult) -> str:
-    """Krotki opis zmian wykrytych przy synchronizacji playlisty."""
+    """Short description of changes detected during playlist synchronization."""
     parts: List[str] = []
     if sync.new_keys:
         parts.append(f"nowe utwory: {len(sync.new_keys)}")
@@ -146,6 +148,7 @@ def describe_sync_changes(sync: SyncResult) -> str:
 
 
 class Publisher:
+    """Coordinate a full publication: fresh read -> sync -> reorder plan -> read-back."""
     def __init__(
         self,
         service,
@@ -155,6 +158,7 @@ class Publisher:
         match_duplicates_by_name: bool = True,
         remove_missing: bool = False,
     ):
+        """Store dependencies and the ID of the playlist to publish."""
         self.service = service
         self.repository = repository
         self.playlist_id = playlist_id
@@ -181,6 +185,7 @@ class Publisher:
     def publish(
         self, progress_callback: Optional[Callable[[int, int], None]] = None
     ) -> PublishResult:
+        """Run the publication flow and return a PublishResult."""
         data = self._fetch_playlist()
         if not data.items:
             raise PublishError(

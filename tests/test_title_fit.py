@@ -1,10 +1,11 @@
+import tests  # noqa: F401
 import unittest
 
 from ui.sort_view import TITLE_ELLIPSIS, fit_title_lines
 
 
 def measure(text):
-    # Kazdy znak = 10 px, dzieki czemu testy sa niezalezne od czcionek systemowych.
+    # Each character = 10 px, so tests are independent of system fonts.
     return len(text) * 10
 
 
@@ -41,7 +42,7 @@ class FitTitleLinesTest(unittest.TestCase):
             self.assertLessEqual(measure(line), 100)
 
     def test_last_line_is_trimmed_to_fit_ellipsis(self):
-        # "abcdefghij" (10 znakow) nie zmiesci sie z " [...]" (6 znakow) w 10.
+        # "abcdefghij" (10 characters) does not fit with " [...]" (6 characters) in the width.
         result = fit("ab cdefghij kl")
         lines = result.split("\n")
         self.assertEqual(lines[0], "ab")

@@ -1,3 +1,4 @@
+import tests  # noqa: F401
 import unittest
 
 from models import PlaylistData, PlaylistItem
@@ -95,7 +96,7 @@ class PlaylistLoaderTest(unittest.TestCase):
 
     def test_zero_history_already_synced_still_honors_checkbox(self):
         load_playlist(self.repo, self.service, "PL", True)
-        # Ponowny wybor juz zsynchronizowanej playlisty bez historii zmienia tryb.
+        # Selecting an already synchronized playlist without history changes the mode.
         _, seeded = load_playlist(self.repo, self.service, "PL", False)
         self.assertFalse(seeded)
         self.assertEqual({v for v in self.ratings().values()}, {1500.0})

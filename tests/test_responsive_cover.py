@@ -1,3 +1,4 @@
+import tests  # noqa: F401
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
@@ -112,8 +113,8 @@ class ResponsiveCoverTest(unittest.TestCase):
         view.cards = {"left": card}
         view.img_size = 300
         view._base_img_size = 300
-        # 227 px stalych elementow (w tym 10 px pionowych padow przycisku glosu)
-        # zostawia 227 px na okladke przy wewnetrznej wysokosci karty 454 px.
+        # 227 px of fixed elements (including 10 px vertical vote button padding)
+        # leaves 227 px for the cover at an inner card height of 454 px.
         self.assertEqual(SortView._responsive_cover_size(view), 227)
 
     def test_apply_resize_updates_size_clears_cache_and_reloads_cards(self):

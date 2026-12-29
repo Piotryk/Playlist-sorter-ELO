@@ -18,7 +18,7 @@ Playlist ELO sorter pomaga posortować playlisty na Spotify po ulubionych utwora
 3. Po zmianie zakresu uprawnień usuń plik `data/oauth_cache` i zaloguj się ponownie przy następnym starcie (Spotify otworzy przeglądarkę).
 
 Ustawienia, historia porównań, kopie zapasowe i okładki są przechowywane lokalnie w katalogu `data/`. Plik `.env` nie jest częścią repozytorium.
-Jeśli chceszzmienić jakieś paramatry (np. parametry używane do liczenia ELO) to znajdują się wszyskie w `defaults.py` 
+Jeśli chceszzmienić jakieś paramatry (np. parametry używane do liczenia ELO) to znajdują się wszyskie w `src/defaults.py`
 
 ## Język i kopiowanie tekstu
 
@@ -74,7 +74,7 @@ Na każdej karcie, przy dolnej krawędzi, są przyciski **▶ Od 0:00**, **▶ O
 
 - Spotify musi być otwarty na aktywnym urządzeniu (telefonie lub komputerze). Aplikacja sama wybiera urządzenie i zapamiętuje ostatnie.
 - **Auto-pauza** (domyślnie włączona) zatrzymuje muzykę po głosie lub remisie. Po odznaczeniu odtwarzanie trwa dalej.
-- **▶ Od ¼** zaczyna odtwarzanie od 27% długości utworu (wartość `PLAY_QUARTER_START_PERCENT` w `defaults.py`) i działa także dla utworów krótszych niż 75 sekund; gdy długość utworu jest nieznana, odtwarza od początku.
+- **▶ Od ¼** zaczyna odtwarzanie od 27% długości utworu (wartość `PLAY_QUARTER_START_PERCENT` w `src/defaults.py`) i działa także dla utworów krótszych niż 75 sekund; gdy długość utworu jest nieznana, odtwarza od początku.
 - Utwory krótsze niż 75 sekund nie mają aktywnego przycisku **Od 1:00**.
 - Klasyczne pliki lokalne nie mogą być odtwarzane przez Spotify — ich przyciski odtwarzania są nieaktywne. Współczesne pozycje „Local Files” Spotify działają jak zwykłe utwory.
 - Błędy odtwarzania (brak Premium, brak aktywnego urządzenia, zamknięta aplikacja Spotify itp.) pojawiają się jako czytelny komunikat w nagłówku i nie blokują porównywania.

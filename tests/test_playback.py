@@ -1,3 +1,4 @@
+import tests  # noqa: F401
 import unittest
 
 from playback import Device, PlaybackController, PlaybackError
@@ -447,7 +448,7 @@ class SpotifyServicePlaybackTest(unittest.TestCase):
         self.assertEqual(client.start_calls, [])
         self.assertEqual(client.me_calls, 1)
 
-        # Wynik sprawdzenia jest cache'owany per URI (kolejna proba bez API).
+        # The check result is cached per URI (the next attempt makes no API call).
         with self.assertRaises(PlaybackError) as ctx2:
             service.play_track("PL1", "spotify:track:T1", "dev2", 0)
         self.assertEqual(ctx2.exception.code, "unavailable")

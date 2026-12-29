@@ -1,4 +1,4 @@
-"""Cache okladek albumowych na dysku (pobieranie przez requests)."""
+"""On-disk cache for album covers (downloaded with requests)."""
 
 import hashlib
 import os
@@ -10,15 +10,19 @@ import requests
 
 
 class CoverCache:
+    """Small on-disk cache for cover images keyed by a URL hash."""
     def __init__(self, cache_dir, timeout: float = 8.0):
+        """Store the cache directory and HTTP timeout in seconds."""
         self.cache_dir = Path(cache_dir)
         self.timeout = float(timeout)
 
     def path_for(self, url: str) -> Path:
+        """Return the cache file path for a cover URL."""
         digest = hashlib.sha1(url.encode("utf-8")).hexdigest()
         return self.cache_dir / f"{digest}.img"
 
     def get_cached(self, url: str) -> Optional[Path]:
+        """Return an existing non-empty cache file for the URL, or None."""
         path = self.path_for(url)
         try:
             if path.is_file() and path.stat().st_size > 0:
@@ -28,7 +32,7 @@ class CoverCache:
         return None
 
     def fetch_to_cache(self, url: str) -> Optional[Path]:
-        """Zwraca sciezke do pliku w cache; pobiera tylko, gdy brak waznego pliku."""
+        """Return the cache file path; download only when no valid file exists."""
         cached = self.get_cached(url)
         if cached is not None:
             return cached

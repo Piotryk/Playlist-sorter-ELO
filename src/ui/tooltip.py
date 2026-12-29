@@ -26,6 +26,7 @@ TOOLTIP_TOGGLE_SELECT_COLOR = "#2b2b2b"
 
 
 def get_saved_tooltips_enabled(repository) -> bool:
+    """Return the saved tooltip preference (enabled by default)."""
     value = repository.get_setting(TOOLTIPS_SETTING_KEY, "1")
     if isinstance(value, bool):
         return value
@@ -33,6 +34,7 @@ def get_saved_tooltips_enabled(repository) -> bool:
 
 
 def save_tooltips_enabled(repository, enabled: bool) -> None:
+    """Persist the tooltip preference as '1' or '0'."""
     repository.set_setting(TOOLTIPS_SETTING_KEY, "1" if enabled else "0")
 
 
@@ -64,6 +66,7 @@ class TooltipBubble:
     """One reusable borderless Toplevel showing tooltip or help text."""
 
     def __init__(self, root, wrap_length: int = BUBBLE_WRAP_LENGTH):
+        """Store the root window and wrap length; the Toplevel is created lazily."""
         self.root = root
         self.wrap_length = int(wrap_length)
         self._window = None
@@ -112,6 +115,7 @@ class TooltipBubble:
         return "break"
 
     def show(self, text: str, anchor=None) -> None:
+        """Show the bubble with text anchored to a widget."""
         window, label = self._ensure_window()
         self._anchor = anchor
         label.configure(text=text)
@@ -131,6 +135,7 @@ class TooltipBubble:
             pass
 
     def update_text(self, text: str) -> None:
+        """Update the visible bubble text and reposition it if needed."""
         if self._window is None or self._label is None:
             return
         try:
@@ -141,6 +146,7 @@ class TooltipBubble:
             pass
 
     def hide(self) -> None:
+        """Withdraw the bubble without destroying it."""
         if self._window is not None:
             try:
                 self._window.withdraw()
@@ -148,6 +154,7 @@ class TooltipBubble:
                 pass
 
     def destroy(self) -> None:
+        """Destroy the bubble window and release its references."""
         if self._window is not None:
             try:
                 self._window.destroy()
@@ -197,6 +204,7 @@ class TooltipManager:
         hover_delay_ms: int = HOVER_DELAY_MS,
         bubble=None,
     ):
+        """Initialize tooltip state, registrations and an optional bubble."""
         self.root = root
         self.enabled = bool(enabled)
         self.hover_delay_ms = max(0, int(hover_delay_ms))
@@ -212,6 +220,7 @@ class TooltipManager:
     # -- registration -----------------------------------------------------
 
     def register_hover(self, widget, provider, *, can_show=None, is_active=None):
+        """Register a widget whose hover shows a provided tooltip text."""
         self._hover_entries[widget] = _HoverEntry(provider, can_show, is_active)
         self._bind_extra(widget, "<Enter>", lambda _e, w=widget: self._on_enter(w))
         self._bind_extra(widget, "<Leave>", lambda _e, w=widget: self._on_leave(w))
@@ -228,6 +237,7 @@ class TooltipManager:
         normal_fg: str = HELP_NORMAL_FG,
         active_fg: str = HELP_ACTIVE_FG,
     ):
+        """Register a clickable help control that toggles a pinned bubble."""
         self._help_providers[widget] = (provider, normal_fg, active_fg)
         self._bind_extra(widget, "<Button-1>", lambda _e, w=widget: self._on_help_clicked(w))
         return widget
@@ -313,6 +323,7 @@ class TooltipManager:
         bubble.show(text, anchor=widget)
 
     def hide_hover(self) -> None:
+        """Hide any visible hover tooltip and cancel pending hover jobs."""
         self._cancel_pending()
         if self._mode == "hover":
             if self._bubble is not None:
@@ -344,6 +355,7 @@ class TooltipManager:
                 self.hide_hover()
 
     def set_enabled(self, enabled: bool) -> None:
+        """Enable or disable hover tooltips (pinned help stays available)."""
         self.enabled = bool(enabled)
         if not self.enabled:
             self._cancel_pending()
@@ -357,6 +369,7 @@ class TooltipManager:
         return "break"
 
     def toggle_pinned(self, widget) -> None:
+        """Open or close the pinned help bubble for a widget."""
         if self._pinned_widget is widget:
             self.close_pinned()
             return
@@ -377,6 +390,7 @@ class TooltipManager:
         bubble.show(text, anchor=widget)
 
     def close_pinned(self) -> None:
+        """Close the pinned help bubble and restore the help color."""
         widget = self._pinned_widget
         if widget is None:
             return
@@ -390,6 +404,7 @@ class TooltipManager:
             self._mode = None
 
     def refresh_pinned(self) -> None:
+        """Refresh the text of the open pinned bubble."""
         widget = self._pinned_widget
         if widget is None:
             return
@@ -405,10 +420,12 @@ class TooltipManager:
             self._bubble.update_text(text)
 
     def refresh_language(self) -> None:
+        """Hide hover tooltips and refresh the pinned bubble after a language change."""
         self.hide_hover()
         self.refresh_pinned()
 
     def handle_root_click(self, event) -> None:
+        """Close the pinned bubble when the click is outside it."""
         widget = self._pinned_widget
         if widget is None:
             return None
@@ -419,6 +436,7 @@ class TooltipManager:
         return None
 
     def handle_escape(self) -> None:
+        """Close both the pinned bubble and any visible hover tooltip."""
         self.close_pinned()
         self.hide_hover()
 
@@ -457,6 +475,7 @@ class TooltipManager:
                     pass
 
     def destroy(self) -> None:
+        """Cancel pending jobs and destroy the tooltip bubble."""
         self._cancel_pending()
         self._hover_widget = None
         self._pinned_widget = None
@@ -472,6 +491,7 @@ class TooltipToggle(tk.Checkbutton):
     """Checkbox enabling/disabling hover tooltips next to the language toggle."""
 
     def __init__(self, parent, enabled: bool, on_change, language: str, *, bg=None):
+        """Create the checkbox toggling hover tooltips."""
         if bg is None:
             bg = parent.cget("bg")
         self._tooltips_enabled = bool(enabled)
@@ -500,13 +520,16 @@ class TooltipToggle(tk.Checkbutton):
             self._on_change(self._tooltips_enabled)
 
     def set_language(self, language: str) -> None:
+        """Update the checkbox label for the language."""
         self.configure(text=tr("tooltips.toggle", language))
 
     def set_value(self, enabled: bool) -> None:
+        """Update the checkbox value without firing the callback."""
         self._tooltips_enabled = bool(enabled)
         self.var.set(self._tooltips_enabled)
 
     def set_enabled(self, enabled: bool) -> None:
+        """Enable or disable the checkbox."""
         self.configure(state="normal" if enabled else "disabled")
 
 
@@ -520,6 +543,7 @@ def make_help_button(
     normal_fg: str = HELP_NORMAL_FG,
     active_fg: str = HELP_ACTIVE_FG,
 ):
+    """Create a clickable '?' label wired to the tooltip manager."""
     label = tk.Label(
         parent,
         text="?",

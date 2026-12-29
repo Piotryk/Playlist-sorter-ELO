@@ -7,7 +7,9 @@ from ui.translations import SUPPORTED_LANGUAGES, normalize_language
 
 
 class LanguageToggle(tk.Frame):
+    """Compact EN/PL selector with an enabled/disabled state."""
     def __init__(self, parent, language: str, on_change):
+        """Create the language toggle and bind it to the selected language."""
         super().__init__(parent, bg=parent.cget("bg"))
         self.language = normalize_language(language)
         self.on_change = on_change
@@ -38,10 +40,12 @@ class LanguageToggle(tk.Frame):
             self.on_change(language)
 
     def set_language(self, language: str) -> None:
+        """Update the highlighted language."""
         self.language = normalize_language(language)
         self._refresh()
 
     def set_enabled(self, enabled: bool) -> None:
+        """Enable or disable the toggle."""
         state = "normal" if enabled else "disabled"
         for button in self.buttons.values():
             button.configure(state=state)

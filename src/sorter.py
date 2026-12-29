@@ -1,4 +1,4 @@
-"""Logika sesji sortowania: glos -> ELO -> zapis -> nastepna para + postep."""
+"""Sorting session logic: vote -> ELO -> save -> next pair + progress."""
 
 import random
 from dataclasses import dataclass
@@ -21,6 +21,7 @@ from repository import Repository
 
 @dataclass(frozen=True)
 class Progress:
+    """Snapshot of sorting progress and readiness for a playlist."""
     active_count: int
     votes: int
     min_games: int
@@ -33,6 +34,7 @@ class Progress:
 
 @dataclass(frozen=True)
 class VoteResult:
+    """Result of recording a vote including updated ratings and progress."""
     comparison_id: int
     winner_side: str
     winner_key: Optional[str]
@@ -51,6 +53,7 @@ class VoteResult:
 
 @dataclass(frozen=True)
 class RestartResult:
+    """Result of a full rating reset and reload."""
     track_count: int
     backup_path: Optional[Path]
     progress: Progress
@@ -59,6 +62,7 @@ class RestartResult:
 
 @dataclass(frozen=True)
 class ImportComparisonsResult:
+    """Summary of imported comparisons and the resulting progress."""
     imported: int
     already_imported: int
     skipped_unmatched: int
@@ -70,6 +74,7 @@ class ImportComparisonsResult:
 
 
 class SortSession:
+    """Stateful sorting session for one playlist: pair selection, votes and progress."""
     def __init__(
         self,
         repository: Repository,
@@ -80,6 +85,7 @@ class SortSession:
         matchmaking_method: str = DEFAULT_MATCHMAKING_METHOD,
         group_duplicates_by_name: bool = True,
     ):
+        """Bind the session to a repository and playlist and load the initial state."""
         self.repo = repository
         self.playlist_id = playlist_id
         self.elo_config = elo_config or EloConfig()
@@ -99,11 +105,11 @@ class SortSession:
 
     @property
     def active_tracks(self) -> Tuple[Rating, ...]:
-        """Kopia aktualnej listy aktywnych primary (duplikaty zwinięte)."""
+        """Copy of the current list of active primaries (duplicates collapsed)."""
         return tuple(self._tracks)
 
     def reload(self) -> None:
-        """Wczytuje aktywny stan z bazy i wybiera pierwsza pare (bez wykluczen)."""
+        """Load the active state from the database and pick the first pair (no exclusions)."""
         self._matchmaking_state.reset_tournament()
         self._tracks = self.repo.get_active_tracks(self.playlist_id)
         self._votes = self.repo.get_comparison_count(self.playlist_id)
@@ -111,7 +117,7 @@ class SortSession:
         self._advance_pair(exclude_pair=None)
 
     def refresh_current_pair(self) -> None:
-        """Odswieza utwory z bazy, zachowujac biezaca pare."""
+        """Refresh tracks from the database while keeping the current pair."""
         left_key = self.left.track_key if self.left is not None else None
         right_key = self.right.track_key if self.right is not None else None
         self._tracks = self.repo.get_active_tracks(self.playlist_id)
@@ -121,12 +127,12 @@ class SortSession:
         self.progress = self._compute_progress()
 
     def restart(self, backup_dir=None) -> RestartResult:
-        """Kopia bazy -> calkowity reset ratingow biezacej playlisty -> reload.
+        """Back up the database -> full reset of this playlist's ratings -> reload.
 
-        Po resecie aktywne primary dostaja ratingi wg zapisanego trybu
-        startowego playlisty: `default` -> `initial_rating` (domyslna wartosc z `defaults`),
-        `presorted` -> ponowny seed z aktualnej kolejnosci playlisty (F9).
-        Licznik gier i postep sesji zaczynaja sie od zera.
+        After the reset active primaries receive ratings according to the playlist's saved
+        starting mode: `default` -> `initial_rating` (default value from `defaults`),
+        `presorted` -> a fresh seed from the current playlist order (F9).
+        Game counters and session progress start from zero.
         """
         rating_mode = self.repo.get_playlist_rating_mode(self.playlist_id)
         backup_path = self.repo.backup_database(backup_dir)
@@ -142,10 +148,10 @@ class SortSession:
         )
 
     def import_comparisons(self, backup_dir=None) -> ImportComparisonsResult:
-        """Importuje porownania z innych playlist i przelicza ELO biezacej.
+        """Import comparisons from other playlists and recalculate this playlist's ELO.
 
-        Po dodaniu nowych porownan sesja jest przeladowywana (swieza para,
-        ranking i postep); przy braku nowych porownan biezaca para zostaje.
+        After new comparisons are added the session is reloaded (fresh pair,
+        ranking and progress); when there are no new comparisons the current pair stays.
         """
         result = self.repo.import_comparisons(
             self.playlist_id,
@@ -219,7 +225,7 @@ class SortSession:
         self.right = by_key[pair[1]]
 
     def set_matchmaking_method(self, method_key: str) -> bool:
-        """Ustawia metode dla nastepnej pary; zwraca, czy metoda sie zmienila."""
+        """Set the method for the next pair; return whether the method changed."""
         get_matchmaking_method(method_key)
         if method_key == self.matchmaking_method:
             return False
@@ -232,7 +238,7 @@ class SortSession:
         winner_side: str,
         removal_marks: Optional[Mapping[str, bool]] = None,
     ) -> VoteResult:
-        """Zapisuje wynik ('left'/'right'/'draw'), aktualizuje ELO i wybiera pare."""
+        """Record the result ('left'/'right'/'draw'), update ELO and choose a pair."""
         if self.left is None or self.right is None:
             raise RuntimeError("Brak pary do porownania (playlista ma mniej niz 2 aktywne utwory)")
         if winner_side not in ("left", "right", "draw"):
@@ -265,7 +271,7 @@ class SortSession:
             removal_marks=removal_marks,
         )
 
-        # Odswiezamy stan z bazy (spojnosc z zapisem) i wybieramy kolejna pare.
+        # Refresh state from the database (consistent with the save) and choose the next pair.
         self._tracks = self.repo.get_active_tracks(self.playlist_id)
         self._votes = self.repo.get_comparison_count(self.playlist_id)
         self.progress = self._compute_progress()

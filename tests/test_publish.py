@@ -1,3 +1,4 @@
+import tests  # noqa: F401
 import random
 import unittest
 from dataclasses import replace
@@ -302,7 +303,7 @@ class PublisherTest(unittest.TestCase):
         service = FakePublishService(items)
         publisher = Publisher(service, self.repo, self.playlist_id)
 
-        # Najpierw sync, zeby utworzyc ratingi, potem ustawiamy wyniki.
+        # Sync first to create ratings, then set the results.
         self.repo.sync_playlist(
             self.playlist_id, "Testy", items, snapshot_id="s0", initial_rating=1500.0
         )
@@ -450,7 +451,7 @@ class PublisherTest(unittest.TestCase):
         items = [make_item(0, "NEW"), make_item(1, "OLD")]
         service = FakePublishService(items)
         publisher = Publisher(service, self.repo, self.playlist_id)
-        # OLD znany z wyzszym ratingiem, NEW jest nowy -> 1500.
+        # OLD is known with a higher rating, NEW is new -> 1500.
         seed = [make_item(0, "OLD")]
         self.repo.sync_playlist(self.playlist_id, "Testy", seed, snapshot_id="s0")
         self.set_rating("OLD", 1700.0, wins=4, games=4)

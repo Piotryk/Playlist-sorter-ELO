@@ -1,6 +1,6 @@
-"""Seed ratingow startowych z kolejnosci playlisty (F9).
+"""Seed initial ratings from playlist order (F9).
 
-Czysta logika bez I/O: liste pozycji zamienia na ratingi primary.
+Pure logic with no I/O: turns a list of positions into primary ratings.
 """
 
 from typing import Dict, Iterable, List
@@ -9,11 +9,11 @@ from defaults import INITIAL_RATING, SEED_MIN_RATING
 
 
 def position_offsets(count: int) -> List[int]:
-    """Zwraca przesuniecia ELO wzgledem `initial_rating` dla `count` utworow.
+    """Return ELO offsets relative to `initial_rating` for `count` tracks.
 
-    Zawsze liczby calkowite, krok 1. Srodek przy nieparzystej liczbie trafia
-    dokladnie w wartosc bazowa; przy parzystej liczba pozycji nad baza jest
-    o jedna wieksza niz pod nia (N=4 -> +2, +1, 0, -1).
+    Always integers with step 1. With an odd count the middle lands exactly on the
+    base value; with an even count there is one more position above the base than
+    below it (N=4 -> +2, +1, 0, -1).
     """
     if count < 0:
         raise ValueError("Liczba utworow nie moze byc ujemna")
@@ -25,11 +25,11 @@ def position_ratings(
     ordered_track_keys: Iterable[str],
     initial_rating: float = INITIAL_RATING,
 ) -> Dict[str, float]:
-    """Mapuje klucze utworow (w kolejnosci playlisty) na ratingi startowe.
+    """Map track keys (in playlist order) to starting ratings.
 
-    Duplikaty (powtorzony `track_key`) sa zwijane: pozycje wyznacza pierwsze
-    wystapienie, a kolejne nie tworza dodatkowych odstepow. Dolny limit seeda
-    (`SEED_MIN_RATING`) dziala tylko tutaj, nie w obliczeniach ELO.
+    Duplicates (a repeated `track_key`) are collapsed: the first occurrence
+    determines the position and subsequent ones do not add extra offsets. The seed
+    lower bound (`SEED_MIN_RATING`) applies only here, not in ELO calculations.
     """
     unique: List[str] = []
     seen = set()

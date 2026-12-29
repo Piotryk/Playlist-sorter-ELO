@@ -1,3 +1,4 @@
+import tests  # noqa: F401
 import queue
 import unittest
 from types import SimpleNamespace

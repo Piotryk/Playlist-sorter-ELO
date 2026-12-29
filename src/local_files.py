@@ -1,9 +1,9 @@
-"""Rozpoznawanie plikow lokalnych w danych Spotify.
+"""Recognition of local files in Spotify data.
 
-Klasyczne pliki lokalne maja `is_local=True` i URI `spotify:local:...`.
-Wspolczesne pliki lokalne Spotify to odcinki prywatnego show "Local Files"
-(`type="episode"`, `uri="spotify:episode:..."`), ktore nie maja `is_local=True`.
-Zwyklych odcinkow podcastow nie traktujemy jak plikow lokalnych.
+Classic local files have `is_local=True` and a `spotify:local:...` URI.
+Modern Spotify local files are episodes of the private show "Local Files"
+(`type="episode"`, `uri="spotify:episode:..."`) and do not have `is_local=True`.
+Regular podcast episodes are not treated as local files.
 """
 
 from typing import Any, Optional
@@ -16,7 +16,7 @@ def _normalize_text(value: Any) -> str:
 
 
 def is_local_files_episode(uri: Optional[str], artists: Any) -> bool:
-    """Czy pozycja to wspolczesny plik lokalny (odcinek show "Local Files")."""
+    """Return True when the item is a modern local file (an episode of the "Local Files" show)."""
     uri_text = str(uri or "").strip().lower()
     if not uri_text.startswith("spotify:episode:"):
         return False
@@ -24,7 +24,7 @@ def is_local_files_episode(uri: Optional[str], artists: Any) -> bool:
 
 
 def is_local_file_track(is_local: Any, uri: Optional[str], artists: Any = "") -> bool:
-    """Czy logiczny utwor jest plikiem lokalnym (klasycznym albo Local Files)."""
+    """Return True when the logical track is a local file (classic or Local Files)."""
     if bool(is_local):
         return True
     uri_text = str(uri or "").strip().lower()

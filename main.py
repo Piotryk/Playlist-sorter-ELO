@@ -1,10 +1,17 @@
-"""Punkt wejscia aplikacji SpotifySort ELO."""
+"""Application entry point for Playlist ELO sorter."""
 
 import sys
 import tkinter as tk
+from pathlib import Path
+
+# Keep the entry point at the repository root; application modules live in src/.
+SRC_DIR = Path(__file__).resolve().parent / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
 
 
 def show_startup_error(message: str, language: str = "en") -> None:
+    """Show a modal startup error dialog with copyable text."""
     try:
         root = tk.Tk()
         root.withdraw()
@@ -18,6 +25,7 @@ def show_startup_error(message: str, language: str = "en") -> None:
 
 
 def main() -> int:
+    """Create the application window, wire dependencies and run the Tk main loop."""
     repo = None
     root = None
     try:

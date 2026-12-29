@@ -1,3 +1,4 @@
+import tests  # noqa: F401
 import random
 import tempfile
 import unittest
@@ -69,11 +70,11 @@ class LocalFilesHelperTest(unittest.TestCase):
         self.assertFalse(
             is_local_file_track(False, "spotify:episode:EP4", "")
         )
-        # Zwykły utwór z wykonawcą o podobnej nazwie to nie plik lokalny.
+        # A regular track with a similar artist name is not a local file.
         self.assertFalse(
             is_local_file_track(False, "spotify:track:T1", "Local Files")
         )
-        # Samo `is_local=False` bez URI episode nie wystarcza dla Local Files.
+        # `is_local=False` alone without an episode URI is not enough for Local Files.
         self.assertFalse(is_local_files_episode(None, "Local Files"))
 
 
@@ -162,7 +163,7 @@ class LocalFilesCounterTest(unittest.TestCase):
         self.repo.sync_playlist(self.playlist, "Gospel", self._mixed_items())
         self.assertEqual(self.make_session().progress.local_count, 3)
 
-        # Po usunieciu klasycznego lokalnego i EP1 zostaje tylko EP3.
+        # After removing the classic local file and EP1, only EP3 remains.
         remaining = [
             item
             for item in self._mixed_items()

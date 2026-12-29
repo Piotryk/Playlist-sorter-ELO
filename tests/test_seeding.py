@@ -1,3 +1,4 @@
+import tests  # noqa: F401
 import unittest
 
 from seeding import position_offsets, position_ratings

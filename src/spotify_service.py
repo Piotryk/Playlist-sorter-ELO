@@ -1,4 +1,4 @@
-"""Klient Spotify: autoryzacja, pobieranie playlisty, playback (publikacja w F5)."""
+"""Spotify client: authorization, playlist fetching, playback (publication in F5)."""
 
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
@@ -22,7 +22,7 @@ def _coerce_int(value: Any) -> Optional[int]:
 
 
 def _track_id_from_uri(uri: Any) -> Optional[str]:
-    """Zwraca ID utworu z URI `spotify:track:<id>` (inne URI -> None)."""
+    """Return the track ID from a `spotify:track:<id>` URI (other URIs -> None)."""
     text = str(uri or "").strip()
     prefix = "spotify:track:"
     if not text.startswith(prefix):
@@ -34,7 +34,7 @@ def _track_id_from_uri(uri: Any) -> Optional[str]:
 
 
 def _playlist_total(meta: Any) -> Optional[int]:
-    """Odczyta liczbe pozycji playlisty z metadanych (tracks.total / items.total)."""
+    """Read the playlist item count from metadata (tracks.total / items.total)."""
     if not isinstance(meta, Mapping):
         return None
     for container_key in ("tracks", "items"):
@@ -73,8 +73,8 @@ def _pick_image(track: Mapping[str, Any]) -> Optional[str]:
         url = _first_image(album.get("images"))
         if url:
             return url
-    # Odcinki podcastow i lokalne pliki (Spotify reprezentuje je jako odcinki
-    # prywatnego show "Local Files") maja wlasne `images` oraz `show.images`.
+    # Podcast episodes and local files (Spotify represents local files as episodes
+    # of the private show "Local Files") have their own `images` and `show.images`.
     url = _first_image(track.get("images"))
     if url:
         return url
@@ -94,8 +94,8 @@ def _resolve_artists(track: Mapping[str, Any]) -> str:
     artists = _join_artists(track.get("artists"))
     if artists:
         return artists
-    # Odcinki nie maja pola `artists` — zamiast "Nieznany artysta" pokazujemy
-    # nazwe show (dla lokalnych plikow to "Local Files"), a w braku nazwy wydawce.
+    # Episodes have no `artists` field — instead of "Unknown artist" we show
+    # the show name ("Local Files" for local files), falling back to the publisher.
     if _is_episode(track):
         show = track.get("show")
         if isinstance(show, Mapping):
@@ -106,10 +106,10 @@ def _resolve_artists(track: Mapping[str, Any]) -> str:
 
 
 def _parse_playability(wrapper: Mapping[str, Any], track: Mapping[str, Any]):
-    """Odczytuje `is_playable` i powod ograniczenia z elementu playlisty.
+    """Read `is_playable` and the restriction reason from a playlist item.
 
-    Spotify zwraca te pola na obiekcie utworu (gdy zapytanie ma `market`);
-    akceptujemy tez wariant na wrapperze. Brak sygnalu -> `(None, None)`.
+    Spotify returns these fields on the track object (when the request has `market`);
+    we also accept a variant on the wrapper. No signal -> `(None, None)`.
     """
     raw_playable = track.get("is_playable")
     if raw_playable is None:
@@ -134,17 +134,17 @@ def build_playlist_items(
     raw_items: Sequence[Any],
     match_duplicates_by_name: bool = True,
 ) -> List[PlaylistItem]:
-    """Zamienia surowe elementy playlisty Spotify na PlaylistItem.
+    """Convert raw Spotify playlist items into PlaylistItem objects.
 
-    Obsluguje zarowno stary format (`track`), nowy (`item`), jak i brak danych
-    (niedostepny utwor). Duplikaty po logicznym kluczu (ID utworu / URI lokalnego
-    pliku) dostaja wspolny `track_key`; pierwsze wystapienie jest primary,
-    kolejne maja `is_duplicate=True`.
+    Supports both the old format (`track`) and the new one (`item`), as well as
+    missing data (unavailable track). Duplicates by logical key (track ID / local
+    file URI) share a `track_key`; the first occurrence is primary, subsequent ones
+    have `is_duplicate=True`.
 
-    Gdy `match_duplicates_by_name=True`, takze utwory o roznych ID, ale
-    identycznym tytule, wykonawcy i czasie trwania (w milisekundach) sa
-    traktowane jako duplikaty. Zachowuja wlasne `track_id`/`uri`, a oryginalny
-    klucz trafia do `alias_track_keys`, aby historia mogla zostac scalona.
+    When `match_duplicates_by_name=True`, tracks with different IDs but identical
+    title, artists and duration (in milliseconds) are also treated as duplicates.
+    They keep their own `track_id`/`uri`, while the original key goes to
+    `alias_track_keys` so history can be merged.
     """
     result: List[PlaylistItem] = []
     occurrences: Dict[str, int] = {}
@@ -189,12 +189,12 @@ def build_playlist_items(
         uri = str(raw_uri) if raw_uri else None
         alias_track_keys: tuple = ()
 
-        # Spotify track relinking: przy `market` utwor z playlisty moze byc
-        # podmieniony na playable copy, a oryginalne ID/URI trafia do
-        # `linked_from`. To oryginal jest stabilna tozsamoscia pozycji na
-        # playliscie (i to jego URI pasuje do offsetu start_playback), wiec
-        # budujemy klucz z `linked_from`, a biezace ID zapisujemy jako alias
-        # do scalenia historii utworzonych wczesniej pod podmienionym kluczem.
+        # Spotify track relinking: with `market`, a playlist track may be
+        # replaced by a playable copy, and the original ID/URI goes to
+        # `linked_from`. The original is the stable identity of the playlist
+        # position (and its URI matches the start_playback offset), so
+        # we build the key from `linked_from` and store the current ID as an alias
+        # to merge history created earlier under the replaced key.
         linked_from = track.get("linked_from")
         if not is_local and isinstance(linked_from, Mapping):
             linked_id_raw = linked_from.get("id")
@@ -231,7 +231,7 @@ def build_playlist_items(
 
         name = str(track.get("name") or "(bez tytułu)")
         artists = _resolve_artists(track)
-        # Klasyczne pliki lokalne (`is_local=True`) nigdy nie maja okladki.
+        # Classic local files (`is_local=True`) never have cover art.
         image_url = None if is_local else _pick_image(track)
         try:
             duration_ms = int(track.get("duration_ms") or 0)
@@ -298,7 +298,7 @@ def build_playlist_items(
 
 
 def parse_playlist_summary(raw: Any) -> Optional[PlaylistSummary]:
-    """Zamienia surowy obiekt playlisty z API na PlaylistSummary (F11)."""
+    """Convert a raw playlist object from the API into PlaylistSummary (F11)."""
     if not isinstance(raw, Mapping):
         return None
     playlist_id = raw.get("id")
@@ -332,6 +332,7 @@ def parse_playlist_summary(raw: Any) -> Optional[PlaylistSummary]:
 
 
 def build_playlist_summaries(raw_items: Sequence[Any]) -> List[PlaylistSummary]:
+    """Convert raw playlist entries into PlaylistSummary objects."""
     result: List[PlaylistSummary] = []
     for raw in raw_items:
         summary = parse_playlist_summary(raw)
@@ -349,10 +350,10 @@ def translate_fetch_error(exc: SpotifyException, language: str = "en") -> str:
 def translate_playback_error(
     exc: SpotifyException, operation: str = "play"
 ) -> PlaybackError:
-    """Zamienia wyjatek spotipy na PlaybackError z czytelnym komunikatem.
+    """Translate a spotipy exception into PlaybackError with a readable message.
 
-    `operation="pause"` tlumaczy najczestsze przyczyny bledu pauzy (nic nie jest
-    odtwarzane / aplikacja Spotify zamknieta) bez dodatkowych zapytan do API.
+    `operation="pause"` translates the most common pause failure causes (nothing
+    playing / Spotify app closed) without extra API requests.
     """
     reason = str(getattr(exc, "reason", "") or "").upper()
     raw_msg = str(getattr(exc, "msg", "") or "")
@@ -427,7 +428,7 @@ def translate_playback_error(
 
 
 def translate_publish_error(exc: SpotifyException) -> PublishError:
-    """Zamienia wyjatek spotipy przy zmianie kolejnosci na PublishError."""
+    """Translate a spotipy exception during reordering into PublishError."""
     reason = str(getattr(exc, "reason", "") or "")
     raw_msg = str(getattr(exc, "msg", "") or "")
     message = raw_msg.splitlines()[-1].strip() if raw_msg else ""
@@ -479,7 +480,9 @@ def translate_publish_error(exc: SpotifyException) -> PublishError:
 
 
 class SpotifyService:
+    """Spotipy wrapper for authentication, playlist fetching, playback and reordering."""
     def __init__(self, client_id: str, client_secret: str, redirect_uri: str, scope: str, cache_path):
+        """Initialize the spotipy client from credentials and the OAuth cache path."""
         self._auth = SpotifyOAuth(
             client_id=client_id,
             client_secret=client_secret,
@@ -496,10 +499,10 @@ class SpotifyService:
     def list_user_playlists(
         self, on_progress: Optional[Callable[[int, Optional[int]], None]] = None
     ) -> List[PlaylistSummary]:
-        """Pobiera wszystkie playlisty uzytkownika (z paginacja, F11).
+        """Fetch all user playlists (with pagination, F11).
 
-        `on_progress(loaded, total)` jest wolane po kazdej stronie; `total`
-        pochodzi z odpowiedzi Spotify (moze byc `None`, gdy API go nie poda).
+        `on_progress(loaded, total)` is called after each page; `total` comes from
+        the Spotify response (may be `None` when the API does not provide it).
         """
         summaries: List[PlaylistSummary] = []
         page = self._client.current_user_playlists(limit=50, offset=0)
@@ -530,11 +533,11 @@ class SpotifyService:
         on_progress: Optional[Callable[[int, Optional[int]], None]] = None,
         match_duplicates_by_name: bool = True,
     ) -> PlaylistData:
-        """Pobiera metadane playlisty i wszystkie jej elementy (z paginacja).
+        """Fetch playlist metadata and all its items (with pagination).
 
-        `on_progress(loaded, total)` jest wolane po metadanych (0, total) i po
-        kazdej stronie elementow; `total` to liczba pozycji z API.
-        `match_duplicates_by_name` wlacza grupowanie po tytule/wykonawcy/czasie.
+        `on_progress(loaded, total)` is called after metadata (0, total) and after
+        each page of items; `total` is the item count from the API.
+        `match_duplicates_by_name` enables grouping by title/artist/duration.
         """
         meta = self._client.playlist(playlist_id)
         name = str(meta.get("name") or playlist_id)
@@ -582,7 +585,7 @@ class SpotifyService:
     # -- playback ----------------------------------------------------------
 
     def get_devices(self) -> List[Device]:
-        """Lista urzadzen Spotify uzytkownika (bez zablokowanych pol)."""
+        """List the user's Spotify devices (without restricted fields)."""
         try:
             payload = self._client.devices() or {}
         except SpotifyException as exc:
@@ -608,7 +611,7 @@ class SpotifyService:
         return result
 
     def _get_user_market(self) -> Optional[str]:
-        """Kraj rynku uzytkownika z profilu Spotify (raz na sesje, gdy sie uda)."""
+        """User market country from the Spotify profile (once per session, when successful)."""
         if getattr(self, "_market_checked", False):
             return getattr(self, "_market", None)
         me = getattr(self._client, "me", None)
@@ -640,11 +643,10 @@ class SpotifyService:
     def _remember_playability(
         self, items: Sequence[PlaylistItem], market: Optional[str]
     ) -> None:
-        """Seeduje cache playbacku sygnalem `is_playable` z pobranej playlisty.
+        """Seed the playback cache with the `is_playable` signal from the fetched playlist.
 
-        Dzieki temu sprawdzenie dostepnosci odbywa sie juz przy pobieraniu
-        playlisty i nie wymaga pozniejszego `track()` przy pierwszej probie
-        odtworzenia. Dotyczy tylko `spotify:track:<id>`.
+        This makes availability checks happen during playlist fetching and avoids a
+        later `track()` call on the first playback attempt. Applies only to `spotify:track:<id>`.
         """
         cache = getattr(self, "_playability_cache", None)
         if cache is None:
@@ -663,12 +665,12 @@ class SpotifyService:
         cache.update(updates)
 
     def _check_track_playable(self, track_uri: str) -> None:
-        """F16: blokuje playback tylko przy wiarygodnym sygnale API.
+        """F16: block playback only on a reliable API signal.
 
-        Sprawdza `is_playable` dla rynku uzytkownika. Utwory oznaczone jako
-        niedostepne (np. `is_playable=False`, `restrictions.reason="market"`)
-        dostaja czytelny powod zamiast wywolania `start_playback`. Brak danych,
-        blad sprawdzania lub zwykle utwory/epizody -> brak blokady.
+        Checks `is_playable` for the user's market. Tracks marked unavailable
+        (e.g. `is_playable=False`, `restrictions.reason="market"`) receive a readable
+        reason instead of calling `start_playback`. Missing data, a check error, or
+        regular tracks/episodes -> no blocking.
         """
         track_id = _track_id_from_uri(track_uri)
         if not track_id:
@@ -713,7 +715,7 @@ class SpotifyService:
         device_id: Optional[str],
         position_ms: int = 0,
     ) -> None:
-        """Odtwarza utwor w kontekscie playlisty od podanej pozycji."""
+        """Play a track in the playlist context from the given position."""
         self._check_track_playable(track_uri)
         try:
             self._client.start_playback(
@@ -726,12 +728,13 @@ class SpotifyService:
             raise translate_playback_error(exc) from exc
 
     def pause_playback(self, device_id: Optional[str] = None) -> None:
+        """Pause playback on the given device."""
         try:
             self._client.pause_playback(device_id=device_id)
         except SpotifyException as exc:
             raise translate_playback_error(exc, operation="pause") from exc
 
-    # -- publikacja --------------------------------------------------------
+    # -- publication -------------------------------------------------------
 
     def remove_playlist_items(
         self,
@@ -739,7 +742,7 @@ class SpotifyService:
         items: Sequence[Mapping[str, Any]],
         snapshot_id: Optional[str] = None,
     ) -> Optional[str]:
-        """Usuwa wskazane wystapienia pozycji; zwraca nowy snapshot_id."""
+        """Remove the specified item occurrences; return the new snapshot_id."""
         try:
             response = self._client.playlist_remove_specific_occurrences_of_items(
                 playlist_id,
@@ -761,7 +764,7 @@ class SpotifyService:
         range_length: int = 1,
         snapshot_id: Optional[str] = None,
     ) -> Optional[str]:
-        """Przesuwa fragment playlisty; zwraca nowy snapshot_id (jesli jest)."""
+        """Move a playlist range; return the new snapshot_id (if any)."""
         try:
             response = self._client.playlist_reorder_items(
                 playlist_id,

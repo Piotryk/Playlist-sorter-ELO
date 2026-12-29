@@ -1,3 +1,4 @@
+import tests  # noqa: F401
 import os
 import tempfile
 import unittest
@@ -40,7 +41,7 @@ class BrandingAssetTests(unittest.TestCase):
         self.assertEqual(image.height, 28)
         alpha = image.getchannel("A")
         self.assertEqual(alpha.getextrema(), (0, 255))
-        # Przezroczyste tło i białe (nie zielone) piksele logo.
+        # Transparent background and white (not green) logo pixels.
         self.assertEqual(image.getpixel((0, 0))[3], 0)
         opaque = [
             pixel[:3]

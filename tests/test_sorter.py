@@ -1,3 +1,4 @@
+import tests  # noqa: F401
 import random
 import tempfile
 import unittest
@@ -261,7 +262,7 @@ class SorterTest(unittest.TestCase):
         self.assertEqual(sum(t.wins for t in tracks), session.progress.votes)
         self.assertEqual(sum(t.losses for t in tracks), session.progress.votes)
 
-        # Po osiagnieciu progu nadal mozna porownywac.
+        # After reaching the threshold comparisons can continue.
         votes_before = session.progress.votes
         for _ in range(5):
             self.assertIsNotNone(session.left)

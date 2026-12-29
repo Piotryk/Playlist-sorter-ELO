@@ -18,7 +18,7 @@ Playlist ELO sorter helps you sort your Spotify playlist by preference by compar
 3. After changing the permission scope, delete `data/oauth_cache` and sign in again on the next launch (Spotify will open your browser).
 
 Settings, comparison history, backups, and covers are stored locally in the `data/` directory. The `.env` file is not part of the repository.
-If you want to change any parameters (e.g. the parameters used to calculate ELO), they are all in `defaults.py`.
+If you want to change any parameters (e.g. the parameters used to calculate ELO), they are all in `src/defaults.py`.
 
 ## Language and copying text
 

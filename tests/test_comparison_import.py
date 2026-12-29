@@ -1,3 +1,4 @@
+import tests  # noqa: F401
 import tempfile
 import unittest
 from pathlib import Path
@@ -90,7 +91,7 @@ class ComparisonImportRepositoryTest(unittest.TestCase):
         )
         # Historia zrodla: B wygrywa z A.
         record_result(self.repo, self.source, "A", "B", "B", self.cfg)
-        # Historia celu: A wygrywa z B (inne ratingi niz w zrodle).
+        # Target history: A beats B (different ratings than in the source).
         record_result(self.repo, self.target, "A", "B", "A", self.cfg)
 
         source_a_before = self.repo.get_track_rating(self.source, "A")
@@ -402,7 +403,7 @@ class ComparisonImportRepositoryTest(unittest.TestCase):
         self.assertEqual(self.repo.get_comparison_count(self.target), 1)
 
         # Reset celu czysci proweniencje importu, wiec swiadomy ponowny import
-        # ze stabilnego zrodla znowu dziala.
+        # from the stable source works again.
         self.repo.reset_ratings(self.target)
         after_reset = self.repo.import_comparisons(
             self.target, elo_config=self.cfg, create_backup=False

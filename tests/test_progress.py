@@ -1,3 +1,4 @@
+import tests  # noqa: F401
 import tempfile
 import unittest
 from pathlib import Path
@@ -156,13 +157,13 @@ class ProgressCalculationTest(unittest.TestCase):
             make_item(3, "C"),
         ]
         self.repo.sync_playlist(self.playlist, "Testy", items)
-        # C znika z playlisty (dezaktywacja zachowuje historie), duplikat A zostaje.
+        # C disappears from the playlist (deactivation keeps history), duplicate A stays.
         self.repo.sync_playlist(self.playlist, "Testy", items[:3])
         self.set_games({"A": 10, "B": 0, "C": 10})
 
         session = self.make_session()
         progress = session.progress
-        # Aktywne primary: A (10/10) i B (0/10); duplikat A i nieaktywne C nie licza sie.
+        # Active primaries: A (10/10) and B (0/10); duplicate A and inactive C do not count.
         self.assertEqual(progress.active_count, 2)
         self.assertEqual(progress.ready_count, 1)
         self.assertEqual(progress.games_floor, 0)
@@ -276,7 +277,7 @@ class ProgressUiTest(unittest.TestCase):
                 artists="Artist",
                 is_local=False,
             ),
-            # Wspolczesny plik "Local Files" (odcinek) jest odtwarzalny.
+            # Modern "Local Files" (episode) is playable.
             SimpleNamespace(
                 track_key="EP1",
                 track_id="EP1",

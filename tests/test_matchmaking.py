@@ -1,3 +1,4 @@
+import tests  # noqa: F401
 import tkinter as tk
 import unittest
 from types import SimpleNamespace

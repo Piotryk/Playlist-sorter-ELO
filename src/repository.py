@@ -1,4 +1,4 @@
-"""Warstwa dostepu do SQLite: schemat, synchronizacja playlisty, glosy, ustawienia."""
+"""SQLite access layer: schema, playlist sync, votes, settings."""
 
 import functools
 import json
@@ -132,14 +132,17 @@ CREATE TABLE IF NOT EXISTS settings (
 
 
 def utc_now_iso() -> str:
+    """Return the current UTC timestamp as an ISO-8601 string."""
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
 def normalize_pair(a: str, b: str) -> Tuple[str, str]:
+    """Return a stable normalized (sorted) pair of track keys."""
     return (a, b) if a <= b else (b, a)
 
 
 def make_pair_key(a: str, b: str) -> str:
+    """Return a single string key for an unordered pair of tracks."""
     left, right = normalize_pair(a, b)
     return f"{left}{_PAIR_SEP}{right}"
 
@@ -164,7 +167,7 @@ def _row_to_rating(row: sqlite3.Row) -> Rating:
 
 
 def _synchronized(method):
-    """Serializuje dostep do wspolnego polaczenia SQLite miedzy watkami."""
+    """Serialize access to the shared SQLite connection across threads."""
 
     @functools.wraps(method)
     def wrapper(self, *args, **kwargs):
@@ -175,7 +178,9 @@ def _synchronized(method):
 
 
 class Repository:
+    """Thread-safe SQLite repository for playlists, ratings, history and settings."""
     def __init__(self, db_path):
+        """Open the database, ensure the schema and apply additive migrations."""
         self.db_path = str(db_path)
         self._lock = threading.RLock()
         if self.db_path == ":memory:":
@@ -200,6 +205,7 @@ class Repository:
 
     @_synchronized
     def close(self) -> None:
+        """Close the underlying SQLite connection."""
         self.conn.close()
 
     def __enter__(self) -> "Repository":
@@ -208,7 +214,7 @@ class Repository:
     def __exit__(self, exc_type, exc, tb) -> None:
         self.close()
 
-    # -- naprawa tozsamosci po relinkowaniu Spotify -------------------------
+    # -- identity repair after Spotify relinking ---------------------------
 
     def _remap_comparison_keys(
         self, playlist_id: str, alias_key: str, canonical_key: str
@@ -270,8 +276,8 @@ class Repository:
         wins = int(base_row["wins"])
         losses = int(base_row["losses"])
 
-        # Odtwarzamy przebieg ELO nowszej historii na stanie starszej, aby
-        # scalic rozdzielone glosy bez tracenia gier i bez podwojnego liczenia.
+        # Replay the newer ELO history onto the older state to
+        # merge split votes without losing games or double-counting.
         replay_rows = self.conn.execute(
             """
             SELECT track_a_key, track_b_key, winner_key,
@@ -418,13 +424,13 @@ class Repository:
         now: Optional[str] = None,
         remove_missing: bool = False,
     ) -> SyncResult:
-        """Podmienia aktualny sklad playlisty, zachowujac ratingi znanych utworow.
+        """Replace the current playlist contents while preserving ratings of known tracks.
 
-        - Nowe logiczne utwory (primary) dostaja `initial_rating` i 0 gier.
-        - Utwory, ktorych nie ma juz na playliscie: active=0 (rating zostaje),
-          a gdy `remove_missing=True` sa trwale usuwane z bazy (rating,
-          porownania i wpisy w migawce kolejnosci startowej).
-        - Utwory, ktore wracaja po usunieciu: active=1 z zapamietanym ratingiem.
+        - New logical tracks (primaries) receive `initial_rating` and 0 games.
+        - Tracks no longer on the playlist: active=0 (rating is kept), and when
+          `remove_missing=True` they are permanently removed from the database (rating,
+          comparisons and starting-order snapshot entries).
+        - Tracks that return after deletion: active=1 with the remembered rating.
         """
         now = now or utc_now_iso()
         ordered = sorted(items, key=lambda it: it.position)
@@ -437,9 +443,9 @@ class Repository:
         for item in ordered:
             primary.setdefault(item.track_key, item)
 
-        # Ulotne aliasy z relinkowania Spotify (np. poprzednie ID z rynku)
-        # mapujemy na stabilny klucz oryginalnego utworu. Nie ruszamy klucza,
-        # ktory jest aktualnie osobnym primary innej pozycji playlisty.
+        # Transient aliases from Spotify relinking (e.g. a previous market ID)
+        # are mapped to the stable key of the original track. We do not touch a key
+        # that is currently a separate primary of another playlist position.
         alias_map: Dict[str, str] = {}
         for item in ordered:
             canonical_key = item.track_key
@@ -655,9 +661,9 @@ class Repository:
                 (playlist_id, name, snapshot_id, now),
             )
 
-            # F15: kolejnosc startowa trybu presorted jest migawka z chwili
-            # rozpoczecia; kolejne synci (np. po publikacji) tylko dopisuja
-            # nowe utwory i nie przesuwaja juz zapisanej kolejnosci.
+            # F15: the starting order in presorted mode is a snapshot from the moment
+            # it starts; later syncs (e.g. after publication) only append
+            # new tracks and do not move the already saved order.
             mode_row = self.conn.execute(
                 "SELECT rating_mode FROM playlists WHERE playlist_id = ?",
                 (playlist_id,),
@@ -687,6 +693,7 @@ class Repository:
 
     @_synchronized
     def get_playlist(self, playlist_id: str) -> Optional[Dict[str, Optional[str]]]:
+        """Return playlist metadata as a dict, or None if unknown."""
         row = self.conn.execute(
             "SELECT playlist_id, name, snapshot_id, last_synced_at, rating_mode "
             "FROM playlists WHERE playlist_id = ?",
@@ -704,6 +711,7 @@ class Repository:
 
     @_synchronized
     def get_playlist_items(self, playlist_id: str) -> List[PlaylistItem]:
+        """Return playlist items ordered by their playlist position."""
         rows = self.conn.execute(
             """
             SELECT item_key, position, track_key, track_id, uri, name, artists,
@@ -735,6 +743,7 @@ class Repository:
 
     @_synchronized
     def get_active_tracks(self, playlist_id: str) -> List[Rating]:
+        """Return active primary tracks ordered by rating, wins and key."""
         rows = self.conn.execute(
             """
             SELECT track_key, track_id, uri, name, artists, image_url, duration_ms,
@@ -749,10 +758,10 @@ class Repository:
 
     @_synchronized
     def get_ranked_tracks(self, playlist_id: str) -> List[Rating]:
-        """Aktywne primary posortowane jak publikacja: ELO, wygrane, pozycja na playliscie.
+        """Active primaries sorted like publication: ELO, wins, playlist position.
 
-        Przy rownych ratingach i wygranych zachowana jest pierwotna kolejnosc
-        z playlisty (pierwsze wystawienie danego `track_key`).
+        With equal ratings and wins the original playlist order is preserved (first
+        occurrence of a given `track_key`).
         """
         rows = self.conn.execute(
             """
@@ -789,6 +798,7 @@ class Repository:
 
     @_synchronized
     def get_track_rating(self, playlist_id: str, track_key: str) -> Optional[Rating]:
+        """Return the stored rating row for a track, or None."""
         row = self.conn.execute(
             """
             SELECT track_key, track_id, uri, name, artists, image_url, duration_ms,
@@ -815,7 +825,7 @@ class Repository:
         now: Optional[str] = None,
         removal_marks: Optional[Mapping[str, bool]] = None,
     ) -> int:
-        """Zapisuje pojedynek i aktualizuje ratingi obu utworow w jednej transakcji."""
+        """Save a match and update both tracks' ratings in a single transaction."""
         if track_a_key == track_b_key:
             raise ValueError("Nie mozna porownac utworu z samym soba")
         if winner_key is not None and winner_key not in (track_a_key, track_b_key):
@@ -900,7 +910,7 @@ class Repository:
         playlist_id: str,
         pairs: Iterable[Tuple[str, str]],
     ) -> Dict[Tuple[str, str], int]:
-        """Zwraca liczbe rozegranych pojedynkow dla podanych par (klucz: para normalna)."""
+        """Return the number of played matches for the given pairs (key: normalized pair)."""
         normalized_by_key: Dict[str, Tuple[str, str]] = {}
         for a, b in pairs:
             if a == b:
@@ -928,6 +938,7 @@ class Repository:
 
     @_synchronized
     def get_comparison_count(self, playlist_id: str) -> int:
+        """Return the number of recorded comparisons for a playlist."""
         row = self.conn.execute(
             "SELECT COUNT(*) AS cnt FROM comparisons WHERE playlist_id = ?",
             (playlist_id,),
@@ -966,14 +977,13 @@ class Repository:
         backup_dir=None,
         create_backup: bool = True,
     ) -> ComparisonImportResult:
-        """Importuje wyniki porownan z innych playlist do wskazanej playlisty.
+        """Import comparison results from other playlists into the specified playlist.
 
-        Kolejnosc zrodlowa jest chronologiczna (`created_at`, `id`). Dla kazdego
-        porownania, ktorego oba utwory istnieja na playliscie docelowej (po
-        kluczu, tozsamosci Spotify, aliasach oraz - gdy wlaczone - grupowaniu
-        duplikatow po nazwie), zapisuje nowy wiersz `comparisons` i przelicza
-        ELO od aktualnych ratingow docelowych. Powtorny import tego samego
-        porownania zrodlowego jest pomijany. Inne playlisty pozostaja bez zmian.
+        Source order is chronological (`created_at`, `id`). For each comparison whose
+        both tracks exist on the target playlist (by key, Spotify identity, aliases and,
+        when enabled, duplicate-name grouping), a new `comparisons` row is saved and
+        ELO is recalculated from the current target ratings. Re-importing the same
+        source comparison is skipped. Other playlists remain unchanged.
         """
         timestamp = now or utc_now_iso()
         config = elo_config or EloConfig()
@@ -1350,14 +1360,14 @@ class Repository:
             backup_path=backup_path,
         )
 
-    # -- reset ratingow / kopie bazy ---------------------------------------
+    # -- rating reset / database backups -----------------------------------
 
     @_synchronized
     def backup_database(self, backup_dir=None) -> Path:
-        """Zapisuje spojna kopie bazy jako `spotify_sort_elo-<timestamp>.db`.
+        """Save a consistent database copy as `spotify_sort_elo-<timestamp>.db`.
 
-        Domyslnie katalog `backups/` obok pliku bazy (czyli `data/backups/`).
-        Zwraca sciezke utworzonego pliku.
+        By default the `backups/` directory next to the database file (i.e. `data/backups/`).
+        Return the path of the created file.
         """
         if backup_dir is None:
             if self.db_path == ":memory:":
@@ -1510,17 +1520,17 @@ class Repository:
 
     @_synchronized
     def get_playlist_rating_mode(self, playlist_id: str) -> str:
-        """Zwraca zapisany tryb startowy playlisty: 'default' albo 'presorted'."""
+        """Return the playlist's saved starting mode: 'default' or 'presorted'."""
         return self._recording_mode(playlist_id)
 
     @_synchronized
     def get_ranking_start_positions(self, playlist_id: str) -> Dict[str, int]:
-        """1-based pozycje startowe aktywnych primary (F15).
+        """1-based starting positions of active primaries (F15).
 
-        Kolejnosc startowa jest zapisywana przy wejsciu w tryb presorted i przy
-        resecie w tym trybie; pozniej jest tylko uzupelniana o nowe utwory.
-        Zwracane pozycje sa numerowane wsrod aktualnie aktywnych primary, wiec
-        usuniecie utworu nie przesuwa sztucznie pozostalych.
+        The starting order is saved when entering presorted mode and on reset in that
+        mode; later it is only extended with new tracks. Returned positions are
+        numbered among currently active primaries, so removing a track does not
+        artificially shift the others.
         """
         active_order = [
             row["track_key"] for row in self._primary_rows_for_reset(playlist_id)
@@ -1530,8 +1540,8 @@ class Repository:
         stored_order = self._read_start_order(playlist_id)
         if stored_order is None:
             stored_order = active_order
-            # Starsza baza bez migawki: pierwszy odczyt utrwala biezaca
-            # kolejnosc, zeby publikacja nie zmienila cicho pozycji startowych.
+            # Older database without a snapshot: the first read persists the current
+            # order, so publication does not silently change starting positions.
             if self._recording_mode(playlist_id) == "presorted":
                 with self.conn:
                     self._write_start_order(playlist_id, active_order)
@@ -1555,11 +1565,11 @@ class Repository:
         presorted: bool,
         initial_rating: float = INITIAL_RATING,
     ) -> int:
-        """Ustawia startowe ratingi swiezo wybranej playlisty (F9/F11).
+        """Set starting ratings for a freshly selected playlist (F9/F11).
 
-        Dozwolone tylko, gdy playlista nie ma historii porownan. Zapisuje tryb
-        startowy (`rating_mode`) i odtwarza ratingi primary z `playlist_items`:
-        `presorted=True` -> seed z pozycji (F9), `False` -> `initial_rating`.
+        Allowed only when the playlist has no comparison history. Saves the starting
+        mode (`rating_mode`) and recreates primary ratings from `playlist_items`:
+        `presorted=True` -> positional seed (F9), `False` -> `initial_rating`.
         """
         now = utc_now_iso()
         with self.conn:
@@ -1593,15 +1603,15 @@ class Repository:
     def reset_ratings(
         self, playlist_id: str, initial_rating: float = INITIAL_RATING
     ) -> int:
-        """Calkowity reset ratingow i historii porownan jednej playlisty.
+        """Full reset of ratings and comparison history for one playlist.
 
-        W jednej transakcji: czysci `comparisons` i `ratings` dla `playlist_id`,
-        po czym odtwarza ratingi wylacznie dla aktualnie zapisanych primary
-        (`playlist_items`) wg zapisanego trybu startowego: `presorted` -> seed
-        z aktualnej kolejnosci (F9), `default` -> `initial_rating`.
-        Nie rusza innych playlist, `playlist_items`, trybu ani innych ustawien
-        (w trybie presorted odswieza tylko migawke kolejnosci startowej F15).
-        Zwraca liczbe aktywnych utworow (primary) po resecie.
+        In a single transaction: clears `comparisons` and `ratings` for `playlist_id`,
+        then recreates ratings only for currently stored primaries (`playlist_items`)
+        according to the saved starting mode: `presorted` -> seed from the current
+        order (F9), `default` -> `initial_rating`. Does not touch other playlists,
+        `playlist_items`, the mode or other settings (in presorted mode it only
+        refreshes the F15 starting-order snapshot). Returns the number of active
+        tracks (primaries) after the reset.
         """
         now = utc_now_iso()
         with self.conn:
@@ -1618,7 +1628,7 @@ class Repository:
 
     @_synchronized
     def reset_removal_marks(self, playlist_id: str) -> int:
-        """Czysci oznaczenia do usuniecia wylacznie dla wskazanej playlisty."""
+        """Clear removal marks only for the specified playlist."""
         with self.conn:
             cur = self.conn.execute(
                 """
@@ -1634,11 +1644,13 @@ class Repository:
 
     @_synchronized
     def get_setting(self, key: str, default: Optional[str] = None) -> Optional[str]:
+        """Return a settings value or the provided default."""
         row = self.conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
         return row["value"] if row is not None else default
 
     @_synchronized
     def set_setting(self, key: str, value: str) -> None:
+        """Insert or update a settings value."""
         with self.conn:
             self.conn.execute(
                 """
@@ -1650,35 +1662,42 @@ class Repository:
 
     @_synchronized
     def delete_setting(self, key: str) -> None:
+        """Delete a settings key if it exists."""
         with self.conn:
             self.conn.execute("DELETE FROM settings WHERE key = ?", (key,))
 
     @_synchronized
     def get_last_device_id(self) -> Optional[str]:
+        """Return the remembered Spotify device ID, if any."""
         return self.get_setting("last_device_id")
 
     @_synchronized
     def set_last_device_id(self, device_id: str) -> None:
+        """Remember the Spotify device ID used for playback."""
         self.set_setting("last_device_id", device_id)
 
-    # -- wybor playlisty (F11) ---------------------------------------------
+    # -- playlist selection (F11) ------------------------------------------
 
     @_synchronized
     def get_last_playlist_id(self) -> Optional[str]:
+        """Return the last selected playlist ID, if any."""
         value = self.get_setting("last_playlist_id")
         return value or None
 
     @_synchronized
     def set_last_playlist_id(self, playlist_id: str) -> None:
+        """Remember the last selected playlist ID."""
         self.set_setting("last_playlist_id", playlist_id)
 
     @_synchronized
     def get_auto_open_playlist_id(self) -> Optional[str]:
+        """Return the playlist ID configured for auto-open, if any."""
         value = self.get_setting("auto_open_playlist_id")
         return value or None
 
     @_synchronized
     def set_auto_open_playlist_id(self, playlist_id: Optional[str]) -> None:
+        """Set or clear the playlist ID configured for auto-open."""
         if playlist_id:
             self.set_setting("auto_open_playlist_id", playlist_id)
         else:

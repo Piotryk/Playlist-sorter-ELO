@@ -1,4 +1,4 @@
-"""Wspolne modele danych (bez zaleznosci od Spotify, GUI i bazy)."""
+"""Shared data models (no dependency on Spotify, GUI or the database)."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -7,7 +7,7 @@ from typing import Optional, Tuple
 
 @dataclass(frozen=True)
 class PlaylistItem:
-    """Pojedyncze wystapienie utworu na playliscie (pozycja na liscie)."""
+    """A single occurrence of a track on a playlist (position in the list)."""
 
     item_key: str
     position: int
@@ -20,17 +20,17 @@ class PlaylistItem:
     duration_ms: int
     is_local: bool
     is_duplicate: bool
-    # Sygnal dostepnosci z playlist_items(market=kraj); nie jest zapisywany w DB.
+    # Availability signal from playlist_items(market=country); not stored in the DB.
     is_playable: Optional[bool] = None
     restriction_reason: Optional[str] = None
-    # Klucze alternatywne utworu (np. ID wersji podmienionej przez
-    # relinkowanie Spotify); ulotne, sluza do scalenia historii.
+    # Alternative track keys (e.g. an ID of a version replaced by
+    # Spotify relinking); transient, used to merge history.
     alias_track_keys: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class PlaylistSummary:
-    """Pozycja na liscie playlist uzytkownika (F11)."""
+    """An entry in the user's playlist list (F11)."""
 
     playlist_id: str
     name: str
@@ -41,6 +41,7 @@ class PlaylistSummary:
 
 @dataclass(frozen=True)
 class PlaylistData:
+    """Playlist metadata together with its ordered items."""
     playlist_id: str
     name: str
     snapshot_id: Optional[str]
@@ -49,7 +50,7 @@ class PlaylistData:
 
 @dataclass(frozen=True)
 class Rating:
-    """Stan logicznej piosenki (primary) wraz z metadanymi i ELO."""
+    """State of a logical song (primary) together with metadata and ELO."""
 
     track_key: str
     track_id: Optional[str]
@@ -69,6 +70,7 @@ class Rating:
 
 @dataclass(frozen=True)
 class SyncResult:
+    """Summary of changes produced by synchronizing a playlist with the database."""
     new_keys: Tuple[str, ...]
     reactivated_keys: Tuple[str, ...]
     removed_keys: Tuple[str, ...]
@@ -79,7 +81,7 @@ class SyncResult:
 
 @dataclass(frozen=True)
 class ComparisonImportResult:
-    """Wynik importu porownan z innych playlist do jednej playlisty."""
+    """Result of importing comparisons from other playlists into one playlist."""
 
     imported: int = 0
     already_imported: int = 0

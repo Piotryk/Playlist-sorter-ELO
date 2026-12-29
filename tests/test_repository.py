@@ -1,3 +1,4 @@
+import tests  # noqa: F401
 import unittest
 
 from models import PlaylistItem
@@ -156,7 +157,7 @@ class RepositoryTest(unittest.TestCase):
         vote("ORIG", "OPP", True)
         vote("ORIG", "OPP", None)
 
-        # Symulacja syncu po relinkowaniu: ten sam utwor pod podmienionym ID.
+        # Simulated sync after relinking: the same track under a replaced ID.
         self.sync(
             [
                 make_item(0, "RELINK", "RELINK", name="Shared Song"),
@@ -506,7 +507,7 @@ class RepositoryTest(unittest.TestCase):
             [item.track_key for item in self.repo.get_playlist_items(self.playlist)],
             ["B", "C", "NEW"],
         )
-        # Inna playlista pozostaje nietknieta.
+        # The other playlist stays untouched.
         self.assertIsNotNone(self.repo.get_track_rating("PL2", "A"))
         self.assertEqual(self.repo.get_comparison_count("PL2"), 1)
 
@@ -738,7 +739,7 @@ class RepositoryTest(unittest.TestCase):
             self.repo.record_vote(self.playlist, "A", "B", "C", 1500, 1500, update)
         with self.assertRaises(KeyError):
             self.repo.record_vote(self.playlist, "A", "MISSING", "A", 1500, 1500, update)
-        # Nieudana transakcja nie zmienia zadnych ratingow.
+        # A failed transaction changes no ratings.
         a = self.repo.get_track_rating(self.playlist, "A")
         b = self.repo.get_track_rating(self.playlist, "B")
         self.assertEqual(a.rating, 1500.0)

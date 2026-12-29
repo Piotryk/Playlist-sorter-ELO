@@ -1,3 +1,4 @@
+import tests  # noqa: F401
 import unittest
 
 from spotify_service import build_playlist_items
@@ -618,7 +619,7 @@ class PlaylistSummaryParsingTest(unittest.TestCase):
             [(item.track_key, item.is_playable, item.restriction_reason) for item in data.items],
             [("T1", False, "market"), ("T2", True, None)],
         )
-        # Cache playbacku jest juz uzupelniony danymi z playlisty.
+        # The playback cache is already filled with playlist data.
         self.assertIn("spotify:track:T1", service._playability_cache)
         self.assertIsNone(service._playability_cache["spotify:track:T2"])
 

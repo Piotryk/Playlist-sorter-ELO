@@ -1,22 +1,23 @@
-"""Sterowanie odtwarzaniem Spotify: wybor urzadzenia, pamiec, czytelne bledy."""
+"""Spotify playback control: device selection, memory and readable errors."""
 
 import threading
 from dataclasses import dataclass
 from typing import List
 
-# Kody bledow PlaybackError:
-# - "local"           plik lokalny (playback nigdy nie dziala)
-# - "device"          brak aktywnego/znanego urzadzenia -> warto pobrac liste i sprobowac inne
-# - "premium_required" konto bez Premium
-# - "unavailable"     utwor niedostepny w rynku uzytkownika (is_playable=False)
-# - "restricted"      utwor/urzadzenie zablokowane przez Spotify
-# - "auth"            wygasla autoryzacja
-# - "rate_limit"      limit zapytan Spotify
+# PlaybackError error codes:
+# - "local"           local file (playback is never available)
+# - "device"          no active/known device -> fetch the list and try another
+# - "premium_required" account without Premium
+# - "unavailable"     track unavailable in the user market (is_playable=False)
+# - "restricted"      track/device restricted by Spotify
+# - "auth"            authorization expired
+# - "rate_limit"      Spotify rate limit
 # - "forbidden" / "unknown"
 
 
 @dataclass(frozen=True)
 class Device:
+    """A Spotify playback device returned by the Web API."""
     id: str
     name: str
     type: str = ""
@@ -25,22 +26,25 @@ class Device:
 
 
 class PlaybackError(Exception):
+    """Playback failure carrying a machine-readable code and a readable message."""
     def __init__(self, message: str, code: str = "error"):
+        """Create the error with its code and message."""
         super().__init__(message)
         self.message = message
         self.code = code
 
 
 class PlaybackController:
-    """Wysokopoziomowe sterowanie odtwarzaniem w kontekscie playlisty.
+    """High-level playback control in the playlist context.
 
-    - start: probuje najpierw zapamietanego urzadzenia (`last_device_id`), a przy
-      bledzie urzadzenia pobiera liste i wybiera w kolejnosci: aktywne,
-      zapamietane, pierwsze dostepne (pomijajac zablokowane); wybrane zapisuje.
-    - pauza: jak wyzej, z fallbackiem na liste urzadzen.
+    - start: first tries the remembered device (`last_device_id`), and on a device
+      error fetches the list and picks in order: active, remembered, first
+      available (skipping restricted ones); the chosen device is saved.
+    - pause: as above, with fallback to the device list.
     """
 
     def __init__(self, service, repository, playlist_id: str):
+        """Store the Spotify service, repository and playback lock."""
         self.service = service
         self.repository = repository
         self.playlist_id = playlist_id
@@ -70,6 +74,7 @@ class PlaybackController:
         return ordered
 
     def play(self, track_uri: str, is_local: bool = False, position_ms: int = 0) -> str:
+        """Start a track in the playlist context, trying devices in order until one works."""
         if is_local or not track_uri:
             raise PlaybackError(
                 "Pliki lokalne nie mogą być odtwarzane przez Spotify.",
@@ -115,6 +120,7 @@ class PlaybackController:
             )
 
     def pause(self) -> None:
+        """Pause playback on the last used or first available device."""
         with self._lock:
             saved = self.repository.get_last_device_id()
             last_error = None
