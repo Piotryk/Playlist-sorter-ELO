@@ -11,12 +11,12 @@ LANGUAGE_SETTING_KEY = "ui_language"
 
 _TEXTS = {
     "app.chooser_title": {
-        "en": "Spotify Sorter",
-        "pl": "Spotify Sorter",
+        "en": "Playlist ELO sorter",
+        "pl": "Playlist ELO sorter",
     },
     "app.sort_title": {
-        "en": "Spotify Sorter",
-        "pl": "Spotify Sorter ",
+        "en": "Playlist ELO sorter",
+        "pl": "Playlist ELO sorter",
     },
     "language.english": {"en": "EN", "pl": "EN"},
     "language.polish": {"en": "PL", "pl": "PL"},
@@ -27,29 +27,38 @@ _TEXTS = {
     },
     "chooser.refresh": {"en": "Refresh", "pl": "Odśwież"},
     "chooser.presorted": {"en": "Pre-sorted", "pl": "Wstępnie posortowana"},
-    "chooser.presorted_hint": {
-        "en": "— seed ratings from playlist order (only for playlists with no comparison history)",
-        "pl": "— ratingi startowe wg kolejności playlisty (tylko gdy playlista nie ma historii porównań)",
+    "chooser.presorted_help": {
+        "en": "Seed starting ratings from the playlist order — only for playlists with no comparison history yet.",
+        "pl": "Nadaje początkowe ratingi wg kolejności playlisty — tylko gdy playlista nie ma jeszcze historii porównań.",
     },
     "chooser.group_duplicates": {
         "en": "Duplicates by name",
         "pl": "Duplikaty na podstawie nazw",
     },
-    "chooser.group_duplicates_hint": {
-        "en": "— treat tracks with the same title, artist and duration as one (shared ELO)",
-        "pl": "— łączy utwory o tym samym tytule, wykonawcy i czasie trwania w jeden (wspólne ELO)",
+    "chooser.group_duplicates_help": {
+        "en": "Treats tracks with the same title, artist and duration as one track with shared ELO.",
+        "pl": "Łączy utwory o tym samym tytule, wykonawcy i czasie trwania w jeden utwór ze wspólnym ELO.",
     },
     "chooser.remove_missing": {
         "en": "Remove missing tracks from database",
         "pl": "Usuń brakujące utwory z bazy",
     },
-    "chooser.remove_missing_hint": {
-        "en": "— on load, delete tracks no longer on the playlist from the local database (rating and history)",
-        "pl": "— przy wczytywaniu usuwa z lokalnej bazy utwory, których nie ma już na playliście (rating i historia)",
+    "chooser.remove_missing_help": {
+        "en": "On load, permanently removes tracks no longer on the playlist from the local database (rating and comparison history). Other playlists are not affected.",
+        "pl": "Przy wczytywaniu trwale usuwa z lokalnej bazy utwory, których nie ma już na playliście (rating i historia porównań). Nie dotyczy innych playlist.",
+    },
+    "tooltips.toggle": {"en": "Tooltips", "pl": "Tooltipy"},
+    "search.tooltip": {
+        "en": "{next} — next match · {previous} — previous",
+        "pl": "{next} — następne trafienie · {previous} — poprzednie",
     },
     "chooser.empty": {
         "en": "No playlists were found in your Spotify account.",
         "pl": "Nie znaleziono playlist na Twoim koncie Spotify.",
+    },
+    "chooser.search_placeholder": {
+        "en": "Search playlists",
+        "pl": "Szukaj w playlistach",
     },
     "chooser.select": {"en": "Select", "pl": "Wybierz"},
     "playlist.count_unknown": {"en": "? tracks", "pl": "? utworów"},
@@ -168,13 +177,29 @@ _TEXTS = {
         "pl": "Zaznacz do usunięcia",
     },
     "sort.vote": {"en": "Choose", "pl": "Wybieram"},
+    "sort.tip_vote": {
+        "en": "Choose this track as the one you like more ({shortcut})",
+        "pl": "Wybierz ten utwór jako bardziej lubiany ({shortcut})",
+    },
     "sort.card_elo": {
         "en": "Current ELO: {rating} {games}",
         "pl": "Obecne ELO: {rating} {games}",
     },
-    "sort.play_start": {"en": "▶  From 0:00 ({shortcut})", "pl": "▶  Od 0:00 ({shortcut})"},
-    "sort.play_quarter": {"en": "▶  From ¼ ({shortcut})", "pl": "▶  Od ¼ ({shortcut})"},
-    "sort.play_minute": {"en": "▶  From 1:00 ({shortcut})", "pl": "▶  Od 1:00 ({shortcut})"},
+    "sort.play_start": {"en": "▶  From 0:00", "pl": "▶  Od 0:00"},
+    "sort.play_quarter": {"en": "▶  From ¼", "pl": "▶  Od ¼"},
+    "sort.play_minute": {"en": "▶  From 1:00", "pl": "▶  Od 1:00"},
+    "sort.tip_play_start": {
+        "en": "Play from 0:00 ({shortcut})",
+        "pl": "Odtwórz od 0:00 ({shortcut})",
+    },
+    "sort.tip_play_minute": {
+        "en": "Play from 1:00 ({shortcut})",
+        "pl": "Odtwórz od 1:00 ({shortcut})",
+    },
+    "sort.tip_play_quarter": {
+        "en": "Play from ¼ ({percent}% of track length) ({shortcut})",
+        "pl": "Odtwórz od ¼ ({percent}% długości utworu) ({shortcut})",
+    },
     "sort.back": {
         "en": "Back to playlists",
         "pl": "Powrót do wyboru playlist",
@@ -183,7 +208,19 @@ _TEXTS = {
         "en": "Open this playlist on startup",
         "pl": "Otwieraj na tej playliście",
     },
+    "sort.auto_open_help": {
+        "en": "On the next app launch, open this playlist right away.",
+        "pl": "Przy następnym uruchomieniu aplikacji od razu otwórz tę playlistę.",
+    },
     "sort.matchmaking": {"en": "Pairing:", "pl": "Dobór par:"},
+    "sort.matchmaking_help": {
+        "en": "Pairing decides which two tracks you compare next:\n• Mini-tournament (default) — a group of up to 8 tracks with the fewest games plays 16 round-robin comparisons, then a new group is drawn.\n• New tracks — the track with the fewest games vs a random opponent.\n• Fewest games — the least-played track vs a similar-rated one, preferring unplayed pairs.\n• Keep one — keeps one random track from the previous pair and draws a new opponent.\n• Random — a pair drawn without ELO or games weights.\n• Focus top/bottom/middle — weights picks toward that part of the ranking (both tracks weighted or one weighted + one random).",
+        "pl": "Dobór par decyduje, które dwa utwory porównasz jako następne:\n• Mini-turniej (domyślny) — skład do 8 utworów z najmniejszą liczbą gier rozgrywa 16 porównań w systemie każdy z każdym, potem losowany jest nowy skład.\n• Nowe utwory — utwór z najmniejszą liczbą gier kontra losowy przeciwnik.\n• Najmniej gier — najmniej grany utwór kontra podobny ratingiem, z preferencją niegranych par.\n• Zachowaj jedno — zostawia losowy utwór z poprzedniej pary i losuje nowego przeciwnika.\n• Losowy — para losowana bez wag ELO i liczby gier.\n• Głównie top/dół/środek — częściej wybiera utwory z danej części rankingu (oba z rozkładu albo jeden z rozkładu + jeden losowy).",
+    },
+    "sort.removal_help": {
+        "en": "When checked, this track is removed from the Spotify playlist on the next update. Until then it stays active and is shown crossed out in the ranking.",
+        "pl": "Po zaznaczeniu utwór zostanie usunięty z playlisty Spotify przy następnej aktualizacji. Do tego czasu pozostaje aktywny i jest przekreślony w rankingu.",
+    },
     "matchmaking.mini_tournament": {
         "en": "Mini-tournament (default)",
         "pl": "Mini-turniej (domyślny)",
@@ -217,19 +254,51 @@ _TEXTS = {
         "pl": "Głównie środek (jeden + losowy)",
     },
     "sort.auto_pause": {"en": "Auto-pause", "pl": "Auto-pauza"},
+    "sort.auto_pause_help": {
+        "en": "After a choice (or draw), pauses playback that was started from the app.",
+        "pl": "Po wyborze (także remisie) zatrzymuje odtwarzanie uruchomione z aplikacji.",
+    },
     "sort.pause": {"en": "⏸  Pause", "pl": "⏸  Pauza"},
-    "sort.draw": {"en": "Draw (↓)", "pl": "Remis (↓)"},
+    "sort.tip_pause": {
+        "en": "Pause playback ({shortcut})",
+        "pl": "Zatrzymaj odtwarzanie ({shortcut})",
+    },
+    "sort.draw": {"en": "Draw", "pl": "Remis"},
+    "sort.tip_draw": {
+        "en": "Draw — neither track wins ({shortcut})",
+        "pl": "Remis — żaden utwór nie wygrywa ({shortcut})",
+    },
     "sort.publish": {"en": "Update on Spotify", "pl": "Aktualizuj na Spotify"},
+    "sort.tip_publish": {
+        "en": "Save the current ranking order to the Spotify playlist",
+        "pl": "Zapisz bieżącą kolejność rankingu na playliście Spotify",
+    },
     "sort.import_comparisons": {
         "en": "Import comparisons from other playlists",
         "pl": "Importuj porównania z innych playlist",
     },
+    "sort.tip_import": {
+        "en": "Import comparison results from your other playlists and recalculate this playlist's ELO",
+        "pl": "Importuj wyniki porównań z innych playlist i przelicz ELO tej playlisty",
+    },
     "sort.reset_ratings": {"en": "Reset ratings…", "pl": "Reset ratingów…"},
+    "sort.tip_reset_ratings": {
+        "en": "Reset all ratings and comparison history for this playlist",
+        "pl": "Zresetuj wszystkie ratingi i historię porównań tej playlisty",
+    },
     "sort.reset_marks": {"en": "Reset marks…", "pl": "Reset oznaczeń…"},
+    "sort.tip_reset_marks": {
+        "en": "Clear all removal marks for this playlist (ratings and history stay unchanged)",
+        "pl": "Wyczyść wszystkie oznaczenia do usunięcia na tej playliście (ratingi i historia bez zmian)",
+    },
     "ranking.title": {"en": "ELO ranking", "pl": "Ranking ELO"},
+    "ranking.search_placeholder": {
+        "en": "Search tracks",
+        "pl": "Szukaj w utworach",
+    },
     "ranking.position": {"en": "No.", "pl": "Nr"},
     "ranking.track": {"en": "Track", "pl": "Utwór"},
-    "ranking.elo_games": {"en": "ELO (games)", "pl": "ELO (gry)"},
+    "ranking.elo_games": {"en": "ELO (games)", "pl": "ELO (gry)   "},
     "ranking.empty": {
         "en": "There are no tracks in this playlist.",
         "pl": "Brak utworów na playliście.",
@@ -396,7 +465,7 @@ _TEXTS = {
     "status.reset.positional_empty": {"en": " using starting playlist order. Database backup: {backup}", "pl": " wg kolejności startowej. Kopia bazy: {backup}"},
     "status.last_draw": {"en": "Last comparison: draw — {left} • {right}", "pl": "Ostatnie porównanie: remis — {left} • {right}"},
     "status.last_vote": {"en": "Last choice: {winner} wins ({winner_before} → {winner_after} ELO) • {loser} loses ({loser_before} → {loser_after} ELO)", "pl": "Ostatni wybór: wygrywa {winner} ({winner_before} → {winner_after} ELO) • przegrywa {loser} ({loser_before} → {loser_after} ELO)"},
-    "status.startup_title": {"en": "Spotify Sorter ELO — startup error", "pl": "Spotify Sorter ELO — błąd startu"},
+    "status.startup_title": {"en": "Playlist ELO sorter — startup error", "pl": "Playlist ELO sorter — błąd startu"},
     "status.startup_import_error": {"en": "Could not load configuration or modules:\n{detail}", "pl": "Nie udało się załadować konfiguracji lub modułów:\n{detail}"},
     "status.startup_hints": {
         "en": "\n\nTroubleshooting:\n• Check the values in .env.\n• Make sure SCOPE_MASTER includes all permissions from .env.example.\n• On first launch Spotify opens a browser — sign in and approve access.\n• Make sure the redirect URI in .env is registered in the Spotify Developer Dashboard.",

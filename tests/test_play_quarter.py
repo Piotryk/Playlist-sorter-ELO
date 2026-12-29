@@ -214,8 +214,8 @@ class QuarterCardUiTests(unittest.TestCase):
 
     def test_render_card_sets_quarter_label_in_both_languages(self):
         for language, expected in (
-            ("pl", "▶  Od ¼ (Alt+←)"),
-            ("en", "▶  From ¼ (Alt+←)"),
+            ("pl", "▶  Od ¼"),
+            ("en", "▶  From ¼"),
         ):
             with self.subTest(language=language):
                 app = self._render_app(language)
@@ -304,17 +304,17 @@ class QuarterCardUiTests(unittest.TestCase):
         app._update_controls = Mock()
 
         SortView.set_language(app, "pl")
-        for side, key_hint in (("left", "←"), ("right", "→")):
+        for side in ("left", "right"):
             self.assertEqual(
                 app.cards[side]["play_quarter"].cget("text"),
-                f"▶  Od ¼ (Alt+{key_hint})",
+                "▶  Od ¼",
             )
 
         SortView.set_language(app, "en")
-        for side, key_hint in (("left", "←"), ("right", "→")):
+        for side in ("left", "right"):
             self.assertEqual(
                 app.cards[side]["play_quarter"].cget("text"),
-                f"▶  From ¼ (Alt+{key_hint})",
+                "▶  From ¼",
             )
 
 

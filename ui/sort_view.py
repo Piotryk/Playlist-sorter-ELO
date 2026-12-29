@@ -6,6 +6,7 @@ import threading
 import time
 import tkinter as tk
 import tkinter.font as tkfont
+import unicodedata
 from pathlib import Path
 from tkinter import ttk
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
@@ -26,8 +27,18 @@ from playback import PlaybackController, PlaybackError
 from publisher import Publisher, PublishError, PublishResult
 from seeding import position_offsets
 from sorter import SortSession
+from ui.branding import SpotifyLink
 from ui.copyable_text import CopyableText, ask_ok_cancel, showwarning
 from ui.language_toggle import LanguageToggle
+from ui.shortcuts import (
+    SEARCH_NEXT_DISPLAY,
+    SEARCH_NEXT_SEQUENCE,
+    SEARCH_PREVIOUS_DISPLAY,
+    SEARCH_PREVIOUS_SEQUENCE,
+    SORT_SHORTCUTS,
+    shortcut_display,
+)
+from ui.tooltip import TooltipManager, TooltipToggle, make_help_button
 from ui.translations import (
     matchmaking_label,
     normalize_language,
@@ -142,6 +153,8 @@ RANKING_PRESORTED_TEXT_MAX_WIDTH = (
 # U16: brak zmiany / brak pozycji startowej.
 POSITION_CHANGE_SAME = "0"
 RANKING_ROW_BG = "#242424"
+# F23: delikatne tło wiersza trafionego przez wyszukiwarkę utworów.
+RANKING_SEARCH_ROW_BG = "#2a4033"
 # Stały obszar na komunikaty (publikacja/reset): 2 linijki, żeby layout nie skakał.
 NOTICE_LINES = 2
 # Maks. szerokosc statusu odtwarzania w naglowku: zawsze jedna linia.
@@ -328,6 +341,42 @@ def format_ranking_label(track, language: str = "pl") -> str:
     artist = first_artist(track.artists, language)
     title = sanitize_title(track.name) or "—"
     return f"{artist} - {title}"
+
+
+def normalize_search_text(text) -> str:
+    """Normalizuje tekst do wyszukiwania (NFC, bez wielkości liter, białe znaki)."""
+    clean = " ".join(str(text or "").split())
+    return unicodedata.normalize("NFC", clean).casefold()
+
+
+def ranking_search_text(track, language: str = "pl") -> str:
+    """F23: tekst do wyszukania dla utworu: 'Artysta Tytuł' bez myślnika."""
+    artist = first_artist(track.artists, language)
+    title = sanitize_title(track.name)
+    return normalize_search_text(f"{artist} {title}")
+
+
+def search_word_left_boundary(text: str, cursor: int) -> int:
+    """Poczatek slowa na lewo od kursora (z pominięciem spacji przed kursorem)."""
+    index = max(0, min(int(cursor), len(text)))
+    while index > 0 and text[index - 1].isspace():
+        index -= 1
+    while index > 0 and not text[index - 1].isspace():
+        index -= 1
+    return index
+
+
+def search_word_right_boundary(text: str, cursor: int) -> int:
+    """Koniec slowa na prawo od kursora wraz z nastepujacymi po nim spacjami."""
+    index = max(0, min(int(cursor), len(text)))
+    length = len(text)
+    while index < length and text[index].isspace():
+        index += 1
+    while index < length and not text[index].isspace():
+        index += 1
+    while index < length and text[index].isspace():
+        index += 1
+    return index
 
 
 def format_ranking_elo(track) -> str:
@@ -628,6 +677,8 @@ class SortView:
         language: str = "en",
         on_language_change: Optional[Callable[[str], None]] = None,
         track_availability: Optional[Mapping[str, bool]] = None,
+        tooltips_enabled: bool = True,
+        on_tooltips_enabled_change: Optional[Callable[[bool], None]] = None,
     ):
         self.root = root
         self.session = session
@@ -640,6 +691,11 @@ class SortView:
         self.backup_dir = backup_dir
         self.language = normalize_language(language)
         self._on_language_change = on_language_change
+        self._tooltips_enabled = bool(tooltips_enabled)
+        self._on_tooltips_enabled_change = on_tooltips_enabled_change
+        self._tooltips = TooltipManager(
+            self.root, enabled=self._tooltips_enabled
+        )
         # Ulotna mapa track_key -> is_playable z pobranej playlisty.
         self.track_availability: Dict[str, bool] = dict(track_availability or {})
         self._on_back_callback = on_back
@@ -709,6 +765,11 @@ class SortView:
         self._mini_fetching = False
         self._ranking_photo_items: Dict[str, List[int]] = {}
         self._ranking_content_height = 0
+        # F23: stan wyszukiwarki utworow w rankingu.
+        self._search_placeholder_active = False
+        self._search_query: Optional[str] = None
+        self._search_match_key: Optional[str] = None
+        self._search_no_results = False
         # Wspolny obszar komunikatow: aktywny jest ostatnio ustawiony niepusty tekst.
         self._notice_source: Optional[str] = None
 
@@ -769,6 +830,11 @@ class SortView:
         self.language = language
         self.root.title(tr("app.sort_title", language, name=self.playlist_name))
         self.language_toggle.set_language(language)
+        if hasattr(self, "tooltips_toggle"):
+            self.tooltips_toggle.set_language(language)
+        tooltips = getattr(self, "_tooltips", None)
+        if tooltips is not None:
+            tooltips.refresh_language()
         methods = get_matchmaking_methods()
         self._matchmaking_label_to_key = {
             matchmaking_label(method.key, language): method.key for method in methods
@@ -793,20 +859,15 @@ class SortView:
         self.reset_button.configure(text=tr("sort.reset_ratings", language))
         self.reset_removal_button.configure(text=tr("sort.reset_marks", language))
         self.ranking_title_label.configure(text=tr("ranking.title", language))
-        for side, card in self.cards.items():
-            key_hint = "←" if side == "left" else "→"
+        if hasattr(self, "search_entry") and getattr(
+            self, "_search_placeholder_active", False
+        ):
+            self.search_var.set(tr("ranking.search_placeholder", language))
+        for _side, card in self.cards.items():
             card["remove_checkbox"].configure(text=tr("sort.removal", language))
-            card["play0"].configure(
-                text=tr("sort.play_start", language, shortcut=f"Shift+{key_hint}")
-            )
-            card["play1"].configure(
-                text=tr("sort.play_minute", language, shortcut=f"Ctrl+{key_hint}")
-            )
-            card["play_quarter"].configure(
-                text=tr(
-                    "sort.play_quarter", language, shortcut=f"Alt+{key_hint}"
-                )
-            )
+            card["play0"].configure(text=tr("sort.play_start", language))
+            card["play1"].configure(text=tr("sort.play_minute", language))
+            card["play_quarter"].configure(text=tr("sort.play_quarter", language))
         self.last_vote_var.set("")
         self.publish_status_var.set("")
         self.reset_status_var.set("")
@@ -822,6 +883,26 @@ class SortView:
             self._on_language_change(language)
         else:
             self.set_language(language)
+
+    def _tooltips_selected(self, enabled: bool) -> None:
+        if self._on_tooltips_enabled_change is not None:
+            self._on_tooltips_enabled_change(bool(enabled))
+        else:
+            self.set_tooltips_enabled(bool(enabled))
+
+    def set_tooltips_enabled(self, enabled: bool) -> None:
+        enabled = bool(enabled)
+        self._tooltips_enabled = enabled
+        if hasattr(self, "tooltips_toggle"):
+            self.tooltips_toggle.set_value(enabled)
+        tooltips = getattr(self, "_tooltips", None)
+        if tooltips is not None:
+            tooltips.set_enabled(enabled)
+
+    def _refresh_tooltips_hover(self) -> None:
+        tooltips = getattr(self, "_tooltips", None)
+        if tooltips is not None:
+            tooltips.refresh()
 
     def _build_styles(self) -> None:
         style = ttk.Style(self.root)
@@ -1043,16 +1124,27 @@ class SortView:
 
         header_row = tk.Frame(inner, bg=CARD_BG)
         header_row.grid(row=0, column=0, sticky="ew", pady=(0, 0))
-        key_hint = "←" if side == "left" else "→"
 
         remove_var = tk.BooleanVar(value=False)
+        remove_group = tk.Frame(header_row, bg=CARD_BG)
+        remove_group.pack(side="right")
         remove_checkbox = ttk.Checkbutton(
-            header_row,
+            remove_group,
             text=tr("sort.removal", self.language),
             variable=remove_var,
             style="Removal.TCheckbutton",
         )
-        remove_checkbox.pack(side="right")
+        remove_checkbox.pack(side="left")
+        remove_help = make_help_button(
+            remove_group,
+            self._tooltips,
+            lambda: tr("sort.removal_help", self.language),
+            bg=CARD_BG,
+            border="#3a3a3a",
+            normal_fg=MUTED,
+            active_fg=ACCENT,
+        )
+        remove_help.pack(side="left", padx=(2, 0))
 
         cover = tk.Label(inner, bg=CARD_BG, bd=0)
         cover.grid(row=1, column=0, pady=(0, 0))
@@ -1124,7 +1216,7 @@ class SortView:
 
         play0 = ttk.Button(
             play_row,
-            text=tr("sort.play_start", self.language, shortcut=f"Shift+{key_hint}"),
+            text=tr("sort.play_start", self.language),
             style="Play.TButton",
             command=lambda: self._play(side, 0),
         )
@@ -1132,7 +1224,7 @@ class SortView:
 
         play1 = ttk.Button(
             play_row,
-            text=tr("sort.play_minute", self.language, shortcut=f"Ctrl+{key_hint}"),
+            text=tr("sort.play_minute", self.language),
             style="Play.TButton",
             command=lambda: self._play(side, 60000),
         )
@@ -1140,20 +1232,60 @@ class SortView:
 
         play_quarter = ttk.Button(
             play_row,
-            text=tr(
-                "sort.play_quarter", self.language, shortcut=f"Alt+{key_hint}"
-            ),
+            text=tr("sort.play_quarter", self.language),
             style="Play.TButton",
             command=lambda: self._play_quarter(side),
         )
         play_quarter.pack(side="left")
+
+        vote_key = "vote_left" if side == "left" else "vote_right"
+        start_key = "play_start_left" if side == "left" else "play_start_right"
+        minute_key = "play_minute_left" if side == "left" else "play_minute_right"
+        quarter_key = (
+            "play_quarter_left" if side == "left" else "play_quarter_right"
+        )
+        self._tooltips.register_hover(
+            button,
+            lambda key=vote_key: tr(
+                "sort.tip_vote",
+                self.language,
+                shortcut=shortcut_display(key),
+            ),
+        )
+        self._tooltips.register_hover(
+            play0,
+            lambda key=start_key: tr(
+                "sort.tip_play_start",
+                self.language,
+                shortcut=shortcut_display(key),
+            ),
+        )
+        self._tooltips.register_hover(
+            play1,
+            lambda key=minute_key: tr(
+                "sort.tip_play_minute",
+                self.language,
+                shortcut=shortcut_display(key),
+            ),
+        )
+        self._tooltips.register_hover(
+            play_quarter,
+            lambda key=quarter_key: tr(
+                "sort.tip_play_quarter",
+                self.language,
+                percent=PLAY_QUARTER_START_PERCENT,
+                shortcut=shortcut_display(key),
+            ),
+        )
 
         return {
             "frame": frame,
             "inner": inner,
             "remove_var": remove_var,
             "header_row": header_row,
+            "remove_group": remove_group,
             "remove_checkbox": remove_checkbox,
+            "remove_help": remove_help,
             "cover": cover,
             "title": title,
             "artist": artist,
@@ -1228,8 +1360,10 @@ class SortView:
                 command=self._request_back,
             )
             self.back_button.pack(side="left", padx=(0, 10))
+            auto_open_group = tk.Frame(header_actions, bg=BASE_BG)
+            auto_open_group.pack(side="left", padx=(0, 10))
             self.auto_open_checkbox = tk.Checkbutton(
-                header_actions,
+                auto_open_group,
                 text=tr("sort.auto_open", self.language),
                 variable=self.auto_open_var,
                 command=self._save_auto_open_preference,
@@ -1243,7 +1377,15 @@ class SortView:
                 bd=0,
                 padx=4,
             )
-            self.auto_open_checkbox.pack(side="left", padx=(0, 10))
+            self.auto_open_checkbox.pack(side="left")
+            auto_open_help = make_help_button(
+                auto_open_group,
+                self._tooltips,
+                lambda: tr("sort.auto_open_help", self.language),
+                bg=BASE_BG,
+            )
+            auto_open_help.pack(side="left", padx=(2, 0))
+            self.auto_open_help = auto_open_help
         self.import_button = ttk.Button(
             header_actions,
             text=tr("sort.import_comparisons", self.language),
@@ -1251,10 +1393,22 @@ class SortView:
             command=self._import_comparisons,
         )
         self.import_button.pack(side="left")
+        self._tooltips.register_hover(
+            self.import_button,
+            lambda: tr("sort.tip_import", self.language),
+        )
         self.language_toggle = LanguageToggle(
             header_top, self.language, self._language_selected
         )
         self.language_toggle.pack(side="right", anchor="ne", padx=(10, 0))
+        self.tooltips_toggle = TooltipToggle(
+            header_top,
+            self._tooltips_enabled,
+            self._tooltips_selected,
+            self.language,
+            bg=BASE_BG,
+        )
+        self.tooltips_toggle.pack(side="right", anchor="ne", padx=(8, 0))
 
         header_controls = tk.Frame(header_right, bg=BASE_BG)
         header_controls.pack(side="top", fill="x", pady=(6, 0))
@@ -1276,6 +1430,14 @@ class SortView:
             width=31,
         )
         self.matchmaking_selector.pack(side="left")
+        matchmaking_help = make_help_button(
+            matchmaking_row,
+            self._tooltips,
+            lambda: tr("sort.matchmaking_help", self.language),
+            bg=BASE_BG,
+        )
+        matchmaking_help.pack(side="left", padx=(3, 0))
+        self.matchmaking_help = matchmaking_help
         self.matchmaking_selector.bind(
             "<<ComboboxSelected>>", self._on_matchmaking_selected
         )
@@ -1287,8 +1449,10 @@ class SortView:
         )
         pause_controls = tk.Frame(header_controls, bg=BASE_BG)
         pause_controls.pack(side="right", anchor="e")
+        auto_pause_group = tk.Frame(pause_controls, bg=BASE_BG)
+        auto_pause_group.pack(side="left", padx=(0, 6))
         self.auto_pause_checkbox = tk.Checkbutton(
-            pause_controls,
+            auto_pause_group,
             text=tr("sort.auto_pause", self.language),
             variable=self.auto_pause_var,
             command=self._save_auto_pause_preference,
@@ -1302,7 +1466,15 @@ class SortView:
             bd=0,
             padx=4,
         )
-        self.auto_pause_checkbox.pack(side="left", padx=(0, 6))
+        self.auto_pause_checkbox.pack(side="left")
+        auto_pause_help = make_help_button(
+            auto_pause_group,
+            self._tooltips,
+            lambda: tr("sort.auto_pause_help", self.language),
+            bg=BASE_BG,
+        )
+        auto_pause_help.pack(side="left", padx=(2, 0))
+        self.auto_pause_help = auto_pause_help
         self.pause_button = ttk.Button(
             pause_controls,
             text=tr("sort.pause", self.language),
@@ -1310,6 +1482,14 @@ class SortView:
             command=self._pause,
         )
         self.pause_button.pack(side="left")
+        self._tooltips.register_hover(
+            self.pause_button,
+            lambda: tr(
+                "sort.tip_pause",
+                self.language,
+                shortcut=shortcut_display("pause"),
+            ),
+        )
         self.playback_status_label = CopyableText(
             header_right,
             textvariable=self.playback_status_var,
@@ -1365,6 +1545,14 @@ class SortView:
             command=lambda: self._vote("draw"),
         )
         self.draw_button.pack(pady=(12, 0))
+        self._tooltips.register_hover(
+            self.draw_button,
+            lambda: tr(
+                "sort.tip_draw",
+                self.language,
+                shortcut=shortcut_display("draw"),
+            ),
+        )
         self.cards["right"] = self._make_card(comparison, "right")
         self.cards["right"]["frame"].grid(row=0, column=2, sticky="nsew")
         self.container.bind("<Configure>", self._on_container_configure)
@@ -1510,6 +1698,18 @@ class SortView:
             command=self._reset_removal_marks,
         )
         self.reset_removal_button.pack(side="right", padx=(8, 0))
+        self._tooltips.register_hover(
+            self.publish_button,
+            lambda: tr("sort.tip_publish", self.language),
+        )
+        self._tooltips.register_hover(
+            self.reset_button,
+            lambda: tr("sort.tip_reset_ratings", self.language),
+        )
+        self._tooltips.register_hover(
+            self.reset_removal_button,
+            lambda: tr("sort.tip_reset_marks", self.language),
+        )
         # Status gotowosci: zawsze jedna linia (skracany wielokropkiem).
         ready_notice = FixedLinesLabel(
             action_row,
@@ -1586,15 +1786,72 @@ class SortView:
             highlightbackground=CARD_BORDER,
             highlightthickness=1,
         )
+        ranking_header = tk.Frame(panel, bg=PANEL_BG)
+        ranking_header.pack(fill="x", padx=12, pady=(10, 6))
         self.ranking_title_label = tk.Label(
-            panel,
+            ranking_header,
             text=tr("ranking.title", self.language),
             font=FONT_STATUS,
             fg=TEXT,
             bg=PANEL_BG,
             anchor="w",
         )
-        self.ranking_title_label.pack(fill="x", padx=12, pady=(10, 6))
+        self.ranking_title_label.pack(side="left")
+
+        # F23: male pole wyszukiwania obok naglowka rankingu.
+        self._search_placeholder_active = True
+        self.search_var = tk.StringVar(
+            master=self.root,
+            value=tr("ranking.search_placeholder", self.language),
+        )
+        self.search_entry = tk.Entry(
+            ranking_header,
+            textvariable=self.search_var,
+            font=FONT_SMALL,
+            fg=MUTED,
+            bg="#222222",
+            insertbackground=TEXT,
+            relief="flat",
+            highlightthickness=1,
+            highlightbackground=CARD_BORDER,
+            highlightcolor=ACCENT,
+            width=22,
+        )
+        self.search_entry.pack(side="right", padx=(8, 0))
+        self.search_var.trace_add("write", self._on_search_text_changed)
+        self.search_entry.bind("<FocusIn>", self._on_search_focus_in)
+        self.search_entry.bind("<FocusOut>", self._on_search_focus_out)
+        self.search_entry.bind(SEARCH_NEXT_SEQUENCE, self._on_search_enter)
+        self.search_entry.bind(
+            SEARCH_PREVIOUS_SEQUENCE, self._on_search_shift_enter
+        )
+        self.search_entry.bind("<Escape>", self._on_search_escape)
+        self.search_entry.bind(
+            "<Control-BackSpace>", self._on_search_delete_word_left
+        )
+        self.search_entry.bind("<Control-Delete>", self._on_search_delete_word_right)
+        self._tooltips.register_hover(
+            self.search_entry,
+            lambda: tr(
+                "search.tooltip",
+                self.language,
+                next=SEARCH_NEXT_DISPLAY,
+                previous=SEARCH_PREVIOUS_DISPLAY,
+            ),
+            can_show=lambda: not self._search_entry_has_focus(),
+        )
+
+        # F24: atrybucja Spotify w stopce panelu rankingu (biale logo na #121212,
+        # strefa ochronna 14 px = polowa wysokosci ikony).
+        branding_footer = tk.Frame(panel, bg=BASE_BG)
+        branding_footer.pack(side="bottom", fill="x")
+        self.spotify_link = SpotifyLink(
+            branding_footer,
+            background=BASE_BG,
+            playlist_id=self.session.playlist_id,
+        )
+        self.spotify_link.pack(side="left", padx=14, pady=14)
+        self.branding_footer = branding_footer
 
         list_frame = tk.Frame(panel, bg=PANEL_BG)
         list_frame.pack(fill="both", expand=True, padx=(8, 4), pady=(0, 8))
@@ -1674,6 +1931,261 @@ class SortView:
         if event.delta:
             return self._scroll_ranking(-3 if event.delta > 0 else 3)
         return "break"
+
+    # -- F23: wyszukiwarka utworow w rankingu ------------------------------
+
+    def _on_search_focus_in(self, _event=None) -> None:
+        tooltips = getattr(self, "_tooltips", None)
+        if tooltips is not None:
+            tooltips.hide_hover()
+        if not getattr(self, "_search_placeholder_active", False):
+            return
+        self._search_placeholder_active = False
+        try:
+            self.search_var.set("")
+            self.search_entry.configure(fg=TEXT)
+        except (AttributeError, tk.TclError):
+            pass
+
+    def _on_search_focus_out(self, _event=None) -> None:
+        try:
+            if self.search_var.get():
+                return
+            self._search_placeholder_active = True
+            self._set_search_no_results(False)
+            self.search_var.set(tr("ranking.search_placeholder", self.language))
+            self.search_entry.configure(fg=MUTED)
+        except (AttributeError, tk.TclError):
+            pass
+
+    def _set_search_no_results(self, active: bool) -> None:
+        """F23: czerwona ramka pola wyszukiwania, gdy Enter nie znalazl trafien."""
+        active = bool(active)
+        if getattr(self, "_search_no_results", False) == active:
+            return
+        self._search_no_results = active
+        entry = getattr(self, "search_entry", None)
+        if entry is None:
+            return
+        try:
+            entry.configure(
+                highlightcolor=LOSS if active else ACCENT,
+                highlightbackground=LOSS if active else CARD_BORDER,
+            )
+        except (AttributeError, tk.TclError):
+            pass
+
+    def _on_search_text_changed(self, *_args) -> None:
+        if getattr(self, "_search_placeholder_active", False):
+            return
+        active_query = getattr(self, "_search_query", None)
+        has_highlight = getattr(self, "_search_match_key", None) is not None
+        no_results = getattr(self, "_search_no_results", False)
+        if active_query is None and not has_highlight and not no_results:
+            return
+        try:
+            value = self.search_var.get()
+        except (AttributeError, tk.TclError):
+            return
+        if normalize_search_text(value) == (active_query or ""):
+            return
+        self._search_query = None
+        self._search_match_key = None
+        self._set_search_no_results(False)
+        if has_highlight:
+            self._render_ranking()
+
+    def _search_matching_indices(self, query: str) -> List[int]:
+        needle = normalize_search_text(query)
+        if not needle:
+            return []
+        language = getattr(self, "language", "pl")
+        tracks = getattr(self, "_ranking_tracks", None) or ()
+        return [
+            index
+            for index, track in enumerate(tracks)
+            if needle in ranking_search_text(track, language)
+        ]
+
+    def _blur_search_entry(self, target=None) -> bool:
+        """F23: zdejmuje fokus z pola wyszukiwania (Esc lub klik poza polem)."""
+        if getattr(self, "search_entry", None) is None:
+            return False
+        candidates = []
+        if target is not None and not self._is_search_entry_widget(target):
+            candidates.append(target)
+        for name in ("ranking_canvas", "container", "root"):
+            widget = getattr(self, name, None)
+            if widget is not None and widget not in candidates:
+                candidates.append(widget)
+        for widget in candidates:
+            try:
+                widget.focus_set()
+            except (AttributeError, tk.TclError):
+                continue
+            return True
+        return False
+
+    def _is_search_entry_widget(self, widget) -> bool:
+        entry = getattr(self, "search_entry", None)
+        if widget is None or entry is None:
+            return False
+        if widget is entry:
+            return True
+        entry_path = getattr(entry, "_w", None)
+        widget_path = getattr(widget, "_w", None)
+        return (
+            entry_path is not None
+            and widget_path is not None
+            and str(entry_path) == str(widget_path)
+        )
+
+    def _on_search_escape(self, _event=None) -> str:
+        tooltips = getattr(self, "_tooltips", None)
+        if tooltips is not None:
+            tooltips.handle_escape()
+        self._blur_search_entry()
+        return "break"
+
+    def _on_root_escape(self, _event=None) -> None:
+        tooltips = getattr(self, "_tooltips", None)
+        if tooltips is not None:
+            tooltips.handle_escape()
+        return None
+
+    def _on_root_click(self, event) -> None:
+        """F23: klik poza polem wyszukiwania odbiera mu fokus; F20 zamyka dymek."""
+        tooltips = getattr(self, "_tooltips", None)
+        if tooltips is not None:
+            tooltips.handle_root_click(event)
+        if not getattr(self, "search_entry", None):
+            return None
+        widget = getattr(event, "widget", None)
+        if self._is_search_entry_widget(widget):
+            return None
+        if not self._search_entry_has_focus():
+            return None
+        self._blur_search_entry(target=widget)
+        return None
+
+    def _search_selection_present(self, entry) -> bool:
+        try:
+            return bool(entry.selection_present())
+        except (AttributeError, TypeError, tk.TclError):
+            return False
+
+    def _delete_search_selection(self, entry) -> bool:
+        if not self._search_selection_present(entry):
+            return False
+        try:
+            start = int(entry.index("sel.first"))
+            end = int(entry.index("sel.last"))
+            entry.delete(start, end)
+            entry.icursor(start)
+            return True
+        except (AttributeError, TypeError, ValueError, tk.TclError):
+            return False
+
+    def _delete_search_word(self, direction: str) -> str:
+        if getattr(self, "_search_placeholder_active", False):
+            return "break"
+        entry = getattr(self, "search_entry", None)
+        if entry is None:
+            return "break"
+        try:
+            if self._delete_search_selection(entry):
+                return "break"
+            text = entry.get()
+            cursor = max(0, min(int(entry.index("insert")), len(text)))
+            if direction == "left":
+                start = search_word_left_boundary(text, cursor)
+                if start < cursor:
+                    entry.delete(start, cursor)
+                    entry.icursor(start)
+            else:
+                end = search_word_right_boundary(text, cursor)
+                if end > cursor:
+                    entry.delete(cursor, end)
+                    entry.icursor(cursor)
+        except (AttributeError, TypeError, ValueError, tk.TclError):
+            pass
+        return "break"
+
+    def _on_search_delete_word_left(self, _event=None) -> str:
+        return self._delete_search_word("left")
+
+    def _on_search_delete_word_right(self, _event=None) -> str:
+        return self._delete_search_word("right")
+
+    def _on_search_enter(self, _event=None) -> str:
+        return self._navigate_search(backward=False)
+
+    def _on_search_shift_enter(self, _event=None) -> str:
+        return self._navigate_search(backward=True)
+
+    def _navigate_search(self, *, backward: bool) -> str:
+        if getattr(self, "_search_placeholder_active", False):
+            return "break"
+        query = normalize_search_text(self.search_var.get())
+        tracks = list(getattr(self, "_ranking_tracks", None) or ())
+        previous_query = getattr(self, "_search_query", None)
+        previous_key = getattr(self, "_search_match_key", None)
+        if not query:
+            self._search_query = None
+            self._search_match_key = None
+            self._set_search_no_results(False)
+            if previous_key is not None:
+                self._render_ranking()
+            return "break"
+
+        matches = self._search_matching_indices(query)
+        if not matches:
+            self._search_query = query
+            self._search_match_key = None
+            self._set_search_no_results(True)
+            if previous_key is not None:
+                self._render_ranking()
+            return "break"
+
+        match_keys = [tracks[index].track_key for index in matches]
+        if previous_query == query and previous_key in match_keys:
+            step = -1 if backward else 1
+            next_position = (
+                match_keys.index(previous_key) + step
+            ) % len(matches)
+        else:
+            next_position = len(matches) - 1 if backward else 0
+        chosen_index = matches[next_position]
+        self._search_query = query
+        self._search_match_key = tracks[chosen_index].track_key
+        self._set_search_no_results(False)
+        self._render_ranking()
+        self._scroll_ranking_to_index(chosen_index)
+        return "break"
+
+    def _scroll_ranking_to_index(self, row_index: int) -> None:
+        tracks = getattr(self, "_ranking_tracks", None) or ()
+        if not tracks:
+            return
+        row_index = max(0, min(int(row_index), len(tracks) - 1))
+        canvas = self.ranking_canvas
+        try:
+            view_height = max(1, int(canvas.winfo_height()))
+        except (AttributeError, TypeError, ValueError, tk.TclError):
+            view_height = RANKING_ROW_HEIGHT
+        content_height = max(
+            int(getattr(self, "_ranking_content_height", 0) or 0),
+            len(tracks) * RANKING_ROW_HEIGHT,
+        )
+        if content_height <= view_height:
+            canvas.yview_moveto(0.0)
+            return
+        region_height = max(content_height, view_height)
+        row_center = row_index * RANKING_ROW_HEIGHT + RANKING_ROW_HEIGHT / 2.0
+        top_pixel = row_center - view_height / 2.0
+        max_top = content_height - view_height
+        top_pixel = max(0.0, min(top_pixel, max_top))
+        canvas.yview_moveto(top_pixel / region_height)
 
     # -- lewy panel rankingu (F6, tylko odczyt) ----------------------------
 
@@ -1803,6 +2315,13 @@ class SortView:
             canvas.yview_moveto(0.0)
             return
 
+        search_key = getattr(self, "_search_match_key", None)
+        if search_key is not None and not any(
+            track.track_key == search_key for track in rows
+        ):
+            self._search_match_key = None
+            search_key = None
+
         current_keys = set()
         if self.session.left is not None:
             current_keys.add(self.session.left.track_key)
@@ -1833,6 +2352,16 @@ class SortView:
                     fill=RANKING_ROW_BG,
                     outline="",
                     tags=("ranking_current", f"key:{track.track_key}"),
+                )
+            if search_key is not None and track.track_key == search_key:
+                canvas.create_rectangle(
+                    0,
+                    y,
+                    canvas_width,
+                    y + RANKING_ROW_HEIGHT,
+                    fill=RANKING_SEARCH_ROW_BG,
+                    outline="",
+                    tags=("ranking_search_hit", f"key:{track.track_key}"),
                 )
 
             # Numer porzadkowy jest w obu trybach; zmiana pozycji tylko w presorted.
@@ -2103,7 +2632,7 @@ class SortView:
             tags=("ranking_header", "ranking_track_header"),
         )
         canvas.create_text(
-            canvas_width - RANKING_PADDING_X,
+            canvas_width - RANKING_PADDING_X + 5,
             center_y,
             anchor="e",
             text=tr("ranking.elo_games", self.language),
@@ -2115,45 +2644,54 @@ class SortView:
     def _bind_events(self) -> None:
         if getattr(self, "_manage_window", True):
             self.root.protocol("WM_DELETE_WINDOW", self._on_close)
-        self.root.bind(
-            "<Left>", lambda _event: self._run_shortcut(self._vote, "left")
-        )
-        self.root.bind(
-            "<Right>", lambda _event: self._run_shortcut(self._vote, "right")
-        )
-        self.root.bind(
-            "<Down>", lambda _event: self._run_shortcut(self._vote, "draw")
-        )
-        self.root.bind(
-            "<Up>", lambda _event: self._run_shortcut(self._pause)
-        )
-        self.root.bind(
-            "<Shift-Left>",
-            lambda _event: self._run_shortcut(self._play, "left", 0),
-        )
-        self.root.bind(
-            "<Control-Left>",
-            lambda _event: self._run_shortcut(self._play, "left", 60000),
-        )
-        self.root.bind(
-            "<Shift-Right>",
-            lambda _event: self._run_shortcut(self._play, "right", 0),
-        )
-        self.root.bind(
-            "<Control-Right>",
-            lambda _event: self._run_shortcut(self._play, "right", 60000),
-        )
-        self.root.bind(
-            "<Alt-Left>",
-            lambda _event: self._run_shortcut(self._play_quarter, "left"),
-        )
-        self.root.bind(
-            "<Alt-Right>",
-            lambda _event: self._run_shortcut(self._play_quarter, "right"),
+        for shortcut in SORT_SHORTCUTS:
+            self.root.bind(
+                shortcut.sequence,
+                lambda _event, shortcut=shortcut: self._run_shortcut(
+                    self._dispatch_shortcut, shortcut
+                ),
+            )
+        self.root.bind("<Button-1>", self._on_root_click, add="+")
+        self.root.bind("<Escape>", self._on_root_escape, add="+")
+
+    def _dispatch_shortcut(self, shortcut) -> None:
+        if shortcut.action == "vote":
+            self._vote(shortcut.argument)
+        elif shortcut.action == "pause":
+            self._pause()
+        elif shortcut.action == "play":
+            side, position_ms = shortcut.argument
+            self._play(side, position_ms)
+        elif shortcut.action == "play_quarter":
+            (side,) = shortcut.argument
+            self._play_quarter(side)
+
+    def _search_entry_has_focus(self) -> bool:
+        entry = getattr(self, "search_entry", None)
+        root = getattr(self, "root", None)
+        if entry is None or root is None:
+            return False
+        try:
+            focused = root.focus_get()
+        except (AttributeError, KeyError, tk.TclError):
+            try:
+                focused = root.tk.call("focus")
+            except (AttributeError, tk.TclError):
+                return False
+        if focused is entry:
+            return True
+        entry_path = getattr(entry, "_w", None)
+        return (
+            focused not in (None, "")
+            and entry_path is not None
+            and str(focused) == str(entry_path)
         )
 
-    @staticmethod
-    def _run_shortcut(action, *args) -> str:
+    def _run_shortcut(self, action, *args) -> str:
+        # F23: pisanie i poruszanie sie po polu wyszukiwania nie moze glosowac,
+        # pauzowac ani uruchamiac playbacku.
+        if self._search_entry_has_focus():
+            return "break"
         action(*args)
         return "break"
 
@@ -2599,18 +3137,12 @@ class SortView:
             except tk.TclError:
                 pass
             self._poll_job = None
-        for sequence in (
-            "<Left>",
-            "<Right>",
-            "<Down>",
-            "<Up>",
-            "<Shift-Left>",
-            "<Control-Left>",
-            "<Shift-Right>",
-            "<Control-Right>",
-            "<Alt-Left>",
-            "<Alt-Right>",
-        ):
+        tooltips = getattr(self, "_tooltips", None)
+        if tooltips is not None:
+            tooltips.destroy()
+        sequences = [shortcut.sequence for shortcut in SORT_SHORTCUTS]
+        sequences.extend(("<Button-1>", "<Escape>"))
+        for sequence in sequences:
             try:
                 self.root.unbind(sequence)
             except tk.TclError:
@@ -2914,8 +3446,10 @@ class SortView:
     def _update_publish_button(self) -> None:
         if self.publisher is None:
             self.publish_button.configure(state="disabled", style="PublishIdle.TButton")
+            self._refresh_tooltips_hover()
             return
         if self._publishing:
+            self._refresh_tooltips_hover()
             return
         style = (
             "Publish.TButton"
@@ -2928,6 +3462,7 @@ class SortView:
             style=style,
             text=tr("sort.publish", self.language),
         )
+        self._refresh_tooltips_hover()
 
     def _set_controls_locked(self, locked: bool) -> None:
         self._publishing = locked
@@ -2960,6 +3495,8 @@ class SortView:
             card["play1"].configure(state="normal" if can_seek_1m else "disabled")
         self.pause_button.configure(state="disabled" if locked else "normal")
         self.language_toggle.set_enabled(not locked)
+        if hasattr(self, "tooltips_toggle"):
+            self.tooltips_toggle.set_enabled(not locked)
         self.reset_button.configure(state="disabled" if locked else "normal")
         self.reset_removal_button.configure(
             state="disabled" if locked else "normal"
@@ -2972,6 +3509,7 @@ class SortView:
         )
         if locked:
             self.publish_button.configure(state="disabled")
+            self._refresh_tooltips_hover()
         else:
             self._update_publish_button()
 
@@ -3185,7 +3723,6 @@ class SortView:
     def _render_card(self, side: str, track) -> None:
         card = self.cards[side]
         arrow = "◀" if side == "left" else "▶"
-        key_hint = "←" if side == "left" else "→"
 
         if track is None:
             card["title"].set_text("—")
@@ -3195,13 +3732,14 @@ class SortView:
             card["remove_var"].set(False)
             card["remove_checkbox"].configure(state="disabled")
             card["button"].configure(
-                text=f"{arrow}  {tr('sort.vote', self.language)} ({key_hint})",
+                text=f"{arrow}  {tr('sort.vote', self.language)}",
                 state="disabled",
             )
             card["play0"].configure(state="disabled")
             card["play_quarter"].configure(state="disabled")
             card["play1"].configure(state="disabled")
             self._load_cover(side, None)
+            self._refresh_tooltips_hover()
             return
 
         card["remove_var"].set(bool(track.marked_for_removal))
@@ -3231,23 +3769,13 @@ class SortView:
             )
         )
         card["button"].configure(
-            text=f"{arrow}  {tr('sort.vote', self.language)} ({key_hint})",
+            text=f"{arrow}  {tr('sort.vote', self.language)}",
             state="normal",
         )
         card["remove_checkbox"].configure(text=tr("sort.removal", self.language))
-        card["play0"].configure(
-            text=tr("sort.play_start", self.language, shortcut=f"Shift+{key_hint}")
-        )
-        card["play_quarter"].configure(
-            text=tr(
-                "sort.play_quarter",
-                self.language,
-                shortcut=f"Alt+{key_hint}",
-            )
-        )
-        card["play1"].configure(
-            text=tr("sort.play_minute", self.language, shortcut=f"Ctrl+{key_hint}")
-        )
+        card["play0"].configure(text=tr("sort.play_start", self.language))
+        card["play_quarter"].configure(text=tr("sort.play_quarter", self.language))
+        card["play1"].configure(text=tr("sort.play_minute", self.language))
         playable = (
             self.playback is not None
             and self._has_available_playback(track)
@@ -3261,6 +3789,7 @@ class SortView:
             state="normal" if (playable and can_seek_1m) else "disabled"
         )
         self._load_cover(side, track)
+        self._refresh_tooltips_hover()
 
     def _on_matchmaking_clicked(self, _event=None) -> None:
         self._matchmaking_click_interaction = True
@@ -3502,6 +4031,7 @@ class SortView:
             )
         )
         self._update_publish_button()
+        self._refresh_tooltips_hover()
 
     def _on_close(self) -> None:
         if self._publishing:

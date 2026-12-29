@@ -148,10 +148,10 @@ class ChooserOptionTextTests(unittest.TestCase):
             tr("chooser.remove_missing", "en"),
             "Remove missing tracks from database",
         )
-        self.assertTrue(tr("chooser.group_duplicates_hint", "pl"))
-        self.assertTrue(tr("chooser.group_duplicates_hint", "en"))
-        self.assertTrue(tr("chooser.remove_missing_hint", "pl"))
-        self.assertTrue(tr("chooser.remove_missing_hint", "en"))
+        for option in ("presorted", "group_duplicates", "remove_missing"):
+            for language in ("pl", "en"):
+                with self.subTest(option=option, language=language):
+                    self.assertTrue(tr(f"chooser.{option}_help", language))
 
 
 if __name__ == "__main__":

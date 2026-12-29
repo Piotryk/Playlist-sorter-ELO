@@ -34,19 +34,75 @@ class TranslationCatalogTests(unittest.TestCase):
         )
         self.assertIn("3 z 9", tr("loading.track_progress", "pl", loaded=3, total=9))
         self.assertIn(
-            "Shift+←", tr("sort.play_start", "en", shortcut="Shift+←")
+            "Shift+←", tr("sort.tip_play_start", "en", shortcut="Shift+←")
         )
         self.assertIn(
-            "Ctrl+→", tr("sort.play_minute", "pl", shortcut="Ctrl+→")
+            "Ctrl+→", tr("sort.tip_play_minute", "pl", shortcut="Ctrl+→")
         )
-        self.assertEqual(
-            tr("sort.play_quarter", "en", shortcut="Alt+←"),
-            "▶  From ¼ (Alt+←)",
+        self.assertEqual(tr("sort.play_quarter", "en"), "▶  From ¼")
+        self.assertEqual(tr("sort.play_quarter", "pl"), "▶  Od ¼")
+        self.assertIn(
+            "Alt+→",
+            tr("sort.tip_play_quarter", "pl", percent=27, shortcut="Alt+→"),
         )
-        self.assertEqual(
-            tr("sort.play_quarter", "pl", shortcut="Alt+→"),
-            "▶  Od ¼ (Alt+→)",
+        self.assertIn(
+            "27%",
+            tr("sort.tip_play_quarter", "en", percent=27, shortcut="Alt+←"),
         )
+
+    def test_button_labels_do_not_embed_shortcuts(self):
+        keys = (
+            "sort.vote",
+            "sort.draw",
+            "sort.pause",
+            "sort.play_start",
+            "sort.play_quarter",
+            "sort.play_minute",
+        )
+        for language in SUPPORTED_LANGUAGES:
+            for key in keys:
+                with self.subTest(language=language, key=key):
+                    text = tr(key, language)
+                    for token in ("←", "→", "↓", "↑", "Shift", "Ctrl", "Alt"):
+                        self.assertNotIn(token, text)
+
+    def test_search_tooltip_lists_only_enter_and_shift_enter(self):
+        for language in SUPPORTED_LANGUAGES:
+            with self.subTest(language=language):
+                text = tr(
+                    "search.tooltip",
+                    language,
+                    next="Enter",
+                    previous="Shift+Enter",
+                )
+                self.assertIn("Enter", text)
+                self.assertIn("Shift+Enter", text)
+                for omitted in ("Esc", "Ctrl", "Backspace", "Delete"):
+                    self.assertNotIn(omitted, text)
+
+    def test_app_titles_use_new_name_without_spotify(self):
+        for language in SUPPORTED_LANGUAGES:
+            with self.subTest(language=language):
+                for key in ("app.chooser_title", "app.sort_title"):
+                    self.assertEqual(tr(key, language), "Playlist ELO sorter")
+                startup = tr("status.startup_title", language)
+                self.assertIn("Playlist ELO sorter", startup)
+                self.assertNotIn("Spotify Sorter", startup)
+
+    def test_help_texts_exist_in_both_languages(self):
+        keys = (
+            "chooser.presorted_help",
+            "chooser.group_duplicates_help",
+            "chooser.remove_missing_help",
+            "sort.auto_open_help",
+            "sort.auto_pause_help",
+            "sort.matchmaking_help",
+            "sort.removal_help",
+        )
+        for language in SUPPORTED_LANGUAGES:
+            for key in keys:
+                with self.subTest(language=language, key=key):
+                    self.assertTrue(tr(key, language).strip())
 
     def test_language_setting_defaults_validates_and_persists(self):
         repo = Repository(":memory:")

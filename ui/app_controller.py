@@ -22,6 +22,7 @@ from publisher import Publisher
 from repository import Repository
 from sorter import SortSession
 from spotify_service import SpotifyService, translate_fetch_error
+from ui.branding import apply_window_icon
 from ui.sort_view import (
     BASE_BG,
     MIN_WINDOW_HEIGHT,
@@ -36,6 +37,7 @@ from ui.playlist_chooser import (
     format_playlist_list_progress,
     format_playlist_loading_title,
 )
+from ui.tooltip import get_saved_tooltips_enabled, save_tooltips_enabled
 from ui.translations import get_saved_language, normalize_language, tr
 
 # Minimalny czas widocznosci ekranu ladowania listy (start / odswiezenie /
@@ -65,6 +67,7 @@ class AppController:
         self.img_size = int(img_size)
         self.backup_dir = backup_dir
         self.language = get_saved_language(repo)
+        self.tooltips_enabled = get_saved_tooltips_enabled(repo)
 
         self._queue: "queue.Queue" = queue.Queue()
         self._poll_job: Optional[str] = None
@@ -99,8 +102,9 @@ class AppController:
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
     def _setup_window(self) -> None:
-        self.root.title(tr("app.chooser_title"))
+        self.root.title(tr("app.chooser_title", self.language))
         self.root.configure(bg=BASE_BG)
+        self._app_icon_photo = apply_window_icon(self.root)
         width, height = fit_window_size(
             self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         )
@@ -120,6 +124,17 @@ class AppController:
             self.root.title(tr("app.chooser_title", language))
         if self._sort_app is not None:
             self._sort_app.set_language(language)
+
+    def _set_tooltips_enabled(self, enabled: bool) -> None:
+        enabled = bool(enabled)
+        if enabled == self.tooltips_enabled:
+            return
+        self.tooltips_enabled = enabled
+        save_tooltips_enabled(self.repo, enabled)
+        if self._chooser is not None:
+            self._chooser.set_tooltips_enabled(enabled)
+        if self._sort_app is not None:
+            self._sort_app.set_tooltips_enabled(enabled)
 
     # -- pomocnicze: zaplanowane przejscia ----------------------------------
 
@@ -730,6 +745,8 @@ class AppController:
             on_group_duplicates_change=self._on_group_duplicates_change,
             remove_missing=self._chooser_remove_missing,
             on_remove_missing_change=self._on_remove_missing_change,
+            tooltips_enabled=self.tooltips_enabled,
+            on_tooltips_enabled_change=self._set_tooltips_enabled,
         )
         self._chooser = chooser
         chooser.pack(fill="both", expand=True)
@@ -799,6 +816,8 @@ class AppController:
                 language=self.language,
                 on_language_change=self._set_language,
                 track_availability=track_availability,
+                tooltips_enabled=self.tooltips_enabled,
+                on_tooltips_enabled_change=self._set_tooltips_enabled,
             )
             self._sort_app = sort_app
             if loading is not None:

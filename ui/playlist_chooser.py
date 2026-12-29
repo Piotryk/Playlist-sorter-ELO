@@ -12,8 +12,15 @@ from PIL import Image, ImageDraw, ImageOps, ImageTk
 
 from covers import CoverCache
 from models import PlaylistSummary
+from ui.branding import SpotifyLink
 from ui.copyable_text import CopyableText
 from ui.language_toggle import LanguageToggle
+from ui.shortcuts import (
+    SEARCH_NEXT_DISPLAY,
+    SEARCH_NEXT_SEQUENCE,
+    SEARCH_PREVIOUS_DISPLAY,
+    SEARCH_PREVIOUS_SEQUENCE,
+)
 from ui.sort_view import (
     ACCENT,
     ACCENT_ACTIVE,
@@ -25,17 +32,24 @@ from ui.sort_view import (
     FONT_SMALL,
     FONT_SUBTITLE,
     FONT_TITLE,
+    LOSS,
     MUTED,
     TEXT,
     WARN,
     fit_title_lines,
+    normalize_search_text,
+    search_word_left_boundary,
+    search_word_right_boundary,
 )
+from ui.tooltip import TooltipManager, TooltipToggle, make_help_button
 from ui.translations import normalize_language, tr
 
 COVER_SIZE = 64
 GRID_COLUMNS = 3
 GRID_PAD = 8
 NAME_FONT = ("Segoe UI", 11, "bold")
+# F22: delikatne tło karty playlisty trafionej wyszukiwarką.
+CARD_SEARCH_BG = "#2a4033"
 
 
 def format_track_count(count: Optional[int], language: str = "pl") -> str:
@@ -58,6 +72,11 @@ def format_playlist_meta(summary: PlaylistSummary, language: str = "pl") -> str:
     if summary.owner:
         return f"{count_text} • {summary.owner}"
     return count_text
+
+
+def playlist_search_name(summary: PlaylistSummary) -> str:
+    """F22: jedyny tekst wyszukiwania playlisty to jej nazwa (albo ID)."""
+    return normalize_search_text(summary.name or summary.playlist_id or "")
 
 
 def format_playlist_list_progress(
@@ -170,6 +189,8 @@ class PlaylistChooser(tk.Frame):
         on_group_duplicates_change: Optional[Callable[[bool], None]] = None,
         remove_missing: bool = False,
         on_remove_missing_change: Optional[Callable[[bool], None]] = None,
+        tooltips_enabled: bool = True,
+        on_tooltips_enabled_change: Optional[Callable[[bool], None]] = None,
     ):
         super().__init__(parent, bg=BASE_BG)
         configure_chooser_styles(self.winfo_toplevel())
@@ -183,6 +204,8 @@ class PlaylistChooser(tk.Frame):
         self._on_remove_missing_change = on_remove_missing_change
         self.language = normalize_language(language)
         self._on_language_change = on_language_change
+        self._tooltips_enabled = bool(tooltips_enabled)
+        self._on_tooltips_enabled_change = on_tooltips_enabled_change
         self._images: Dict[str, ImageTk.PhotoImage] = (
             image_cache if image_cache is not None else {}
         )
@@ -195,6 +218,17 @@ class PlaylistChooser(tk.Frame):
         self._failed_urls = set()
         self._poll_job: Optional[str] = None
         self._name_wrap_px = -1
+        self._search_placeholder_active = False
+        self._search_query: Optional[str] = None
+        self._search_match_id: Optional[str] = None
+        self._search_no_results = False
+        self._root_click_bound = False
+        self._root_escape_bound = False
+        # Uwaga: nie uzywac nazwy `_root` - przeslonilaby tk.Misc._root().
+        self._toplevel = self.winfo_toplevel()
+        self._tooltips = TooltipManager(
+            self._toplevel, enabled=self._tooltips_enabled
+        )
         self._placeholder = self._make_placeholder()
         self.presorted_var = tk.BooleanVar(master=self, value=bool(presorted))
         self.group_duplicates_var = tk.BooleanVar(
@@ -219,7 +253,7 @@ class PlaylistChooser(tk.Frame):
         header = tk.Frame(self, bg=BASE_BG)
         header.pack(side="top", fill="x", padx=28, pady=(18, 6))
         left = tk.Frame(header, bg=BASE_BG)
-        left.pack(side="left", fill="x", expand=True)
+        left.pack(side="left")
         self.heading_label = tk.Label(
             left,
             text=tr("chooser.heading", self.language),
@@ -238,10 +272,21 @@ class PlaylistChooser(tk.Frame):
             anchor="w",
         )
         self.subtitle_label.pack(side="top", anchor="w", pady=(2, 0))
+        # F24: atrybucja Spotify blisko nagłówka „Twoje playlisty”.
+        self.spotify_link = SpotifyLink(header, background=BASE_BG, playlist_id=None)
+        self.spotify_link.pack(side="left", anchor="center", padx=(24, 0))
         self.language_toggle = LanguageToggle(
             header, self.language, self._language_selected
         )
-        self.language_toggle.pack(side="right", anchor="ne", padx=(10, 8))
+        self.language_toggle.pack(side="right", anchor="ne", padx=(10, 0))
+        self.tooltips_toggle = TooltipToggle(
+            header,
+            self._tooltips_enabled,
+            self._tooltips_selected,
+            self.language,
+            bg=BASE_BG,
+        )
+        self.tooltips_toggle.pack(side="right", anchor="ne", padx=(8, 0))
         if self._on_refresh is not None:
             self.refresh_button = ttk.Button(
                 header,
@@ -249,35 +294,14 @@ class PlaylistChooser(tk.Frame):
                 style="Back.TButton",
                 command=self._on_refresh,
             )
-            self.refresh_button.pack(side="right", anchor="ne")
+            self.refresh_button.pack(side="right", anchor="ne", padx=(8, 0))
 
+        # F20: checkboxy opcji w jednej poziomej linii z polem wyszukiwania po prawej.
         options = tk.Frame(self, bg=BASE_BG)
-        options.pack(side="top", fill="x", padx=28, pady=(6, 4))
-        self.presorted_checkbox, self.presorted_hint = self._add_option_row(
-            options,
-            "chooser.presorted",
-            "chooser.presorted_hint",
-            self.presorted_var,
-            self._on_presorted_toggled,
-        )
-        self.group_duplicates_checkbox, self.group_duplicates_hint = (
-            self._add_option_row(
-                options,
-                "chooser.group_duplicates",
-                "chooser.group_duplicates_hint",
-                self.group_duplicates_var,
-                self._on_group_duplicates_toggled,
-            )
-        )
-        self.remove_missing_checkbox, self.remove_missing_hint = (
-            self._add_option_row(
-                options,
-                "chooser.remove_missing",
-                "chooser.remove_missing_hint",
-                self.remove_missing_var,
-                self._on_remove_missing_toggled,
-            )
-        )
+        options.pack(side="top", fill="x", padx=28, pady=(4, 4))
+        options_row = tk.Frame(options, bg=BASE_BG)
+        options_row.pack(side="top", fill="x")
+        self._build_options_row(options_row)
 
         if notice:
             self.notice_label = tk.Label(
@@ -292,8 +316,11 @@ class PlaylistChooser(tk.Frame):
             )
             self.notice_label.pack(side="top", fill="x", padx=28, pady=(2, 0))
 
+        divider = tk.Frame(self, bg=CARD_BORDER, height=1)
+        divider.pack(side="top", fill="x", padx=20, pady=(4, 2))
+
         body = tk.Frame(self, bg=BASE_BG)
-        body.pack(side="top", fill="both", expand=True, padx=20, pady=(4, 16))
+        body.pack(side="top", fill="both", expand=True, padx=20, pady=(2, 16))
         self.canvas = tk.Canvas(
             body,
             bg=BASE_BG,
@@ -335,18 +362,102 @@ class PlaylistChooser(tk.Frame):
         self._wrap_names(1200)
         self.after_idle(self._update_scrollregion)
 
-    def _add_option_row(
+    def _build_options_row(self, parent) -> None:
+        """F20: trzy checkboxy z „?” w jednej linii; wyszukiwarka po prawej."""
+        self._build_search_bar(parent)
+        self.presorted_checkbox, self.presorted_help = self._add_option(
+            parent,
+            "chooser.presorted",
+            "chooser.presorted_help",
+            self.presorted_var,
+            self._on_presorted_toggled,
+        )
+        self.group_duplicates_checkbox, self.group_duplicates_help = (
+            self._add_option(
+                parent,
+                "chooser.group_duplicates",
+                "chooser.group_duplicates_help",
+                self.group_duplicates_var,
+                self._on_group_duplicates_toggled,
+            )
+        )
+        self.remove_missing_checkbox, self.remove_missing_help = (
+            self._add_option(
+                parent,
+                "chooser.remove_missing",
+                "chooser.remove_missing_help",
+                self.remove_missing_var,
+                self._on_remove_missing_toggled,
+            )
+        )
+
+    def _build_search_bar(self, parent) -> None:
+        """F22/F20: pole wyszukiwania playlist po prawej stronie wiersza opcji."""
+        self._search_placeholder_active = True
+        self.search_var = tk.StringVar(
+            master=self,
+            value=tr("chooser.search_placeholder", self.language),
+        )
+        self.search_entry = tk.Entry(
+            parent,
+            textvariable=self.search_var,
+            font=FONT_SMALL,
+            fg=MUTED,
+            bg="#222222",
+            insertbackground=TEXT,
+            relief="flat",
+            highlightthickness=1,
+            highlightbackground=CARD_BORDER,
+            highlightcolor=ACCENT,
+            width=22,
+        )
+        self.search_entry.pack(side="right", anchor="e", padx=(16, 0))
+        self.search_var.trace_add("write", self._on_search_text_changed)
+        self.search_entry.bind("<FocusIn>", self._on_search_focus_in)
+        self.search_entry.bind("<FocusOut>", self._on_search_focus_out)
+        self.search_entry.bind(SEARCH_NEXT_SEQUENCE, self._on_search_enter)
+        self.search_entry.bind(
+            SEARCH_PREVIOUS_SEQUENCE, self._on_search_shift_enter
+        )
+        self.search_entry.bind("<Escape>", self._on_search_escape)
+        self.search_entry.bind(
+            "<Control-BackSpace>", self._on_search_delete_word_left
+        )
+        self.search_entry.bind("<Control-Delete>", self._on_search_delete_word_right)
+        self._tooltips.register_hover(
+            self.search_entry,
+            lambda: tr(
+                "search.tooltip",
+                self.language,
+                next=SEARCH_NEXT_DISPLAY,
+                previous=SEARCH_PREVIOUS_DISPLAY,
+            ),
+            can_show=lambda: not self._search_entry_has_focus(),
+        )
+        if self._toplevel is not None:
+            try:
+                self._toplevel.bind("<Button-1>", self._on_root_click, add="+")
+                self._root_click_bound = True
+            except (AttributeError, tk.TclError):
+                pass
+            try:
+                self._toplevel.bind("<Escape>", self._on_root_escape, add="+")
+                self._root_escape_bound = True
+            except (AttributeError, tk.TclError):
+                pass
+
+    def _add_option(
         self,
         parent,
         text_key: str,
-        hint_key: str,
+        help_key: str,
         variable: tk.BooleanVar,
         command: Callable[[], None],
     ):
-        row = tk.Frame(parent, bg=BASE_BG)
-        row.pack(side="top", fill="x", pady=(0, 2))
+        group = tk.Frame(parent, bg=BASE_BG)
+        group.pack(side="left", anchor="w", padx=(0, 16))
         checkbox = tk.Checkbutton(
-            row,
+            group,
             text=tr(text_key, self.language),
             variable=variable,
             command=command,
@@ -361,16 +472,14 @@ class PlaylistChooser(tk.Frame):
             padx=0,
         )
         checkbox.pack(side="left")
-        hint = tk.Label(
-            row,
-            text=tr(hint_key, self.language),
-            font=FONT_META,
-            fg=MUTED,
+        help_button = make_help_button(
+            group,
+            self._tooltips,
+            lambda key=help_key: tr(key, self.language),
             bg=BASE_BG,
-            anchor="w",
         )
-        hint.pack(side="left", padx=(8, 0))
-        return checkbox, hint
+        help_button.pack(side="left", padx=(2, 0))
+        return checkbox, help_button
 
     def _make_card(self, summary: PlaylistSummary, index: int) -> None:
         highlighted = summary.playlist_id == self.last_playlist_id
@@ -469,9 +578,7 @@ class PlaylistChooser(tk.Frame):
 
     def update_highlight(self, playlist_id: Optional[str]) -> None:
         self.last_playlist_id = playlist_id
-        for pid, card in self.cards.items():
-            border = ACCENT if pid == playlist_id else CARD_BORDER
-            card["frame"].configure(highlightbackground=border, highlightcolor=border)
+        self._refresh_card_highlights()
 
     def _language_selected(self, language: str) -> None:
         if self._on_language_change is not None:
@@ -479,34 +586,347 @@ class PlaylistChooser(tk.Frame):
         else:
             self.set_language(language)
 
+    def _tooltips_selected(self, enabled: bool) -> None:
+        if self._on_tooltips_enabled_change is not None:
+            self._on_tooltips_enabled_change(bool(enabled))
+        else:
+            self.set_tooltips_enabled(bool(enabled))
+
+    def set_tooltips_enabled(self, enabled: bool) -> None:
+        enabled = bool(enabled)
+        self._tooltips_enabled = enabled
+        if hasattr(self, "tooltips_toggle"):
+            self.tooltips_toggle.set_value(enabled)
+        tooltips = getattr(self, "_tooltips", None)
+        if tooltips is not None:
+            tooltips.set_enabled(enabled)
+
     def set_language(self, language: str) -> None:
         self.language = normalize_language(language)
         self.language_toggle.set_language(self.language)
+        if hasattr(self, "tooltips_toggle"):
+            self.tooltips_toggle.set_language(self.language)
         self.heading_label.configure(text=tr("chooser.heading", self.language))
         self.subtitle_label.configure(text=tr("chooser.subtitle", self.language))
         if hasattr(self, "refresh_button"):
             self.refresh_button.configure(text=tr("chooser.refresh", self.language))
         self.presorted_checkbox.configure(text=tr("chooser.presorted", self.language))
-        self.presorted_hint.configure(text=tr("chooser.presorted_hint", self.language))
         self.group_duplicates_checkbox.configure(
             text=tr("chooser.group_duplicates", self.language)
-        )
-        self.group_duplicates_hint.configure(
-            text=tr("chooser.group_duplicates_hint", self.language)
         )
         self.remove_missing_checkbox.configure(
             text=tr("chooser.remove_missing", self.language)
         )
-        self.remove_missing_hint.configure(
-            text=tr("chooser.remove_missing_hint", self.language)
-        )
+        tooltips = getattr(self, "_tooltips", None)
+        if tooltips is not None:
+            tooltips.refresh_language()
         if hasattr(self, "empty_label"):
             self.empty_label.configure(text=tr("chooser.empty", self.language))
+        if hasattr(self, "search_entry") and getattr(
+            self, "_search_placeholder_active", False
+        ):
+            self.search_var.set(tr("chooser.search_placeholder", self.language))
         for card in self.cards.values():
             card["raw_meta"] = format_playlist_meta(card["summary"], self.language)
             card["button"].configure(text=tr("chooser.select", self.language))
         self._name_wrap_px = -1
         self._wrap_names(max(1, self.canvas.winfo_width()))
+
+    # -- F22: wyszukiwarka playlist --------------------------------------------
+
+    def _on_search_focus_in(self, _event=None) -> None:
+        tooltips = getattr(self, "_tooltips", None)
+        if tooltips is not None:
+            tooltips.hide_hover()
+        if not getattr(self, "_search_placeholder_active", False):
+            return
+        self._search_placeholder_active = False
+        try:
+            self.search_var.set("")
+            self.search_entry.configure(fg=TEXT)
+        except (AttributeError, tk.TclError):
+            pass
+
+    def _on_search_focus_out(self, _event=None) -> None:
+        try:
+            if self.search_var.get():
+                return
+            self._search_placeholder_active = True
+            self._set_search_no_results(False)
+            self.search_var.set(tr("chooser.search_placeholder", self.language))
+            self.search_entry.configure(fg=MUTED)
+        except (AttributeError, tk.TclError):
+            pass
+
+    def _set_search_no_results(self, active: bool) -> None:
+        """F22: czerwona ramka pola wyszukiwania, gdy Enter nie znajdzie playlist."""
+        active = bool(active)
+        if getattr(self, "_search_no_results", False) == active:
+            return
+        self._search_no_results = active
+        entry = getattr(self, "search_entry", None)
+        if entry is None:
+            return
+        try:
+            entry.configure(
+                highlightcolor=LOSS if active else ACCENT,
+                highlightbackground=LOSS if active else CARD_BORDER,
+            )
+        except (AttributeError, tk.TclError):
+            pass
+
+    def _search_matching_ids(self, query: str) -> List[str]:
+        needle = normalize_search_text(query)
+        if not needle:
+            return []
+        return [
+            summary.playlist_id
+            for summary in self.playlists
+            if needle in playlist_search_name(summary)
+        ]
+
+    def _refresh_card_highlights(self) -> None:
+        match_id = getattr(self, "_search_match_id", None)
+        last_id = getattr(self, "last_playlist_id", None)
+        for pid, card in self.cards.items():
+            border = ACCENT if pid == last_id else CARD_BORDER
+            bg = CARD_SEARCH_BG if pid == match_id else CARD_BG
+            frame = card.get("frame")
+            if frame is not None:
+                frame.configure(
+                    bg=bg,
+                    highlightbackground=border,
+                    highlightcolor=border,
+                )
+            for key in ("cover", "name", "meta"):
+                widget = card.get(key)
+                if widget is not None:
+                    try:
+                        widget.configure(bg=bg)
+                    except (AttributeError, tk.TclError):
+                        pass
+
+    def _on_search_text_changed(self, *_args) -> None:
+        if getattr(self, "_search_placeholder_active", False):
+            return
+        active_query = getattr(self, "_search_query", None)
+        has_match = getattr(self, "_search_match_id", None) is not None
+        no_results = getattr(self, "_search_no_results", False)
+        if active_query is None and not has_match and not no_results:
+            return
+        try:
+            value = self.search_var.get()
+        except (AttributeError, tk.TclError):
+            return
+        if normalize_search_text(value) == (active_query or ""):
+            return
+        self._search_query = None
+        self._search_match_id = None
+        self._set_search_no_results(False)
+        if has_match:
+            self._refresh_card_highlights()
+
+    def _on_search_enter(self, _event=None) -> str:
+        return self._navigate_search(backward=False)
+
+    def _on_search_shift_enter(self, _event=None) -> str:
+        return self._navigate_search(backward=True)
+
+    def _navigate_search(self, *, backward: bool) -> str:
+        if getattr(self, "_search_placeholder_active", False):
+            return "break"
+        query = normalize_search_text(self.search_var.get())
+        previous_query = getattr(self, "_search_query", None)
+        previous_match = getattr(self, "_search_match_id", None)
+        if not query:
+            self._search_query = None
+            self._search_match_id = None
+            self._set_search_no_results(False)
+            if previous_match is not None:
+                self._refresh_card_highlights()
+            return "break"
+
+        matches = self._search_matching_ids(query)
+        if not matches:
+            self._search_query = query
+            self._search_match_id = None
+            self._set_search_no_results(True)
+            if previous_match is not None:
+                self._refresh_card_highlights()
+            return "break"
+
+        if previous_query == query and previous_match in matches:
+            step = -1 if backward else 1
+            next_position = (matches.index(previous_match) + step) % len(matches)
+        else:
+            next_position = len(matches) - 1 if backward else 0
+        chosen_id = matches[next_position]
+        self._search_query = query
+        self._search_match_id = chosen_id
+        self._set_search_no_results(False)
+        self._refresh_card_highlights()
+        self._scroll_to_playlist(chosen_id)
+        return "break"
+
+    def _scroll_to_playlist(self, playlist_id: str) -> None:
+        card = self.cards.get(playlist_id)
+        frame = card.get("frame") if card else None
+        if frame is None:
+            return
+        try:
+            view_height = max(1, int(self.canvas.winfo_height()))
+            content_height = max(1, int(self.grid_frame.winfo_reqheight()))
+            row_top = int(frame.winfo_y())
+            row_height = max(1, int(frame.winfo_height()))
+        except (AttributeError, TypeError, ValueError, tk.TclError):
+            return
+        if content_height <= view_height:
+            self.canvas.yview_moveto(0.0)
+            return
+        row_center = row_top + row_height / 2.0
+        top_pixel = row_center - view_height / 2.0
+        top_pixel = max(0.0, min(top_pixel, content_height - view_height))
+        region_height = max(content_height, view_height)
+        self.canvas.yview_moveto(top_pixel / region_height)
+
+    def _blur_search_entry(self, target=None) -> bool:
+        """F22: zdejmuje fokus z pola wyszukiwania (Esc lub klik poza polem)."""
+        if getattr(self, "search_entry", None) is None:
+            return False
+        candidates = []
+        if target is not None and not self._is_search_entry_widget(target):
+            candidates.append(target)
+        for name in ("canvas", "grid_frame"):
+            widget = getattr(self, name, None)
+            if widget is not None and widget not in candidates:
+                candidates.append(widget)
+        root = getattr(self, "_toplevel", None)
+        if root is not None and root not in candidates:
+            candidates.append(root)
+        for widget in candidates:
+            try:
+                widget.focus_set()
+            except (AttributeError, tk.TclError):
+                continue
+            return True
+        return False
+
+    def _is_search_entry_widget(self, widget) -> bool:
+        entry = getattr(self, "search_entry", None)
+        if widget is None or entry is None:
+            return False
+        if widget is entry:
+            return True
+        entry_path = getattr(entry, "_w", None)
+        widget_path = getattr(widget, "_w", None)
+        return (
+            entry_path is not None
+            and widget_path is not None
+            and str(entry_path) == str(widget_path)
+        )
+
+    def _on_search_escape(self, _event=None) -> str:
+        tooltips = getattr(self, "_tooltips", None)
+        if tooltips is not None:
+            tooltips.handle_escape()
+        self._blur_search_entry()
+        return "break"
+
+    def _on_root_escape(self, _event=None) -> None:
+        tooltips = getattr(self, "_tooltips", None)
+        if tooltips is not None:
+            tooltips.handle_escape()
+        return None
+
+    def _on_root_click(self, event) -> None:
+        """F22: klik poza polem wyszukiwania odbiera mu fokus; F20 zamyka dymek."""
+        tooltips = getattr(self, "_tooltips", None)
+        if tooltips is not None:
+            tooltips.handle_root_click(event)
+        if not getattr(self, "search_entry", None):
+            return None
+        widget = getattr(event, "widget", None)
+        if self._is_search_entry_widget(widget):
+            return None
+        if not self._search_entry_has_focus():
+            return None
+        self._blur_search_entry(target=widget)
+        return None
+
+    def _search_selection_present(self, entry) -> bool:
+        try:
+            return bool(entry.selection_present())
+        except (AttributeError, TypeError, tk.TclError):
+            return False
+
+    def _delete_search_selection(self, entry) -> bool:
+        if not self._search_selection_present(entry):
+            return False
+        try:
+            start = int(entry.index("sel.first"))
+            end = int(entry.index("sel.last"))
+            entry.delete(start, end)
+            entry.icursor(start)
+            return True
+        except (AttributeError, TypeError, ValueError, tk.TclError):
+            return False
+
+    def _delete_search_word(self, direction: str) -> str:
+        if getattr(self, "_search_placeholder_active", False):
+            return "break"
+        entry = getattr(self, "search_entry", None)
+        if entry is None:
+            return "break"
+        try:
+            if self._delete_search_selection(entry):
+                return "break"
+            text = entry.get()
+            cursor = max(0, min(int(entry.index("insert")), len(text)))
+            if direction == "left":
+                start = search_word_left_boundary(text, cursor)
+                if start < cursor:
+                    entry.delete(start, cursor)
+                    entry.icursor(start)
+            else:
+                end = search_word_right_boundary(text, cursor)
+                if end > cursor:
+                    entry.delete(cursor, end)
+                    entry.icursor(cursor)
+        except (AttributeError, TypeError, ValueError, tk.TclError):
+            pass
+        return "break"
+
+    def _on_search_delete_word_left(self, _event=None) -> str:
+        return self._delete_search_word("left")
+
+    def _on_search_delete_word_right(self, _event=None) -> str:
+        return self._delete_search_word("right")
+
+    def _search_entry_has_focus(self) -> bool:
+        entry = getattr(self, "search_entry", None)
+        root = getattr(self, "_toplevel", None)
+        if root is None:
+            try:
+                root = self.winfo_toplevel()
+            except (AttributeError, tk.TclError):
+                return False
+        if entry is None or root is None:
+            return False
+        try:
+            focused = root.focus_get()
+        except (AttributeError, KeyError, tk.TclError):
+            try:
+                focused = root.tk.call("focus")
+            except (AttributeError, tk.TclError):
+                return False
+        if focused is entry:
+            return True
+        entry_path = getattr(entry, "_w", None)
+        return (
+            focused not in (None, "")
+            and entry_path is not None
+            and str(focused) == str(entry_path)
+        )
 
     # -- przewijanie i rozmiar -------------------------------------------------
 
@@ -689,6 +1109,21 @@ class PlaylistChooser(tk.Frame):
             except tk.TclError:
                 pass
             self._poll_job = None
+        tooltips = getattr(self, "_tooltips", None)
+        if tooltips is not None:
+            tooltips.destroy()
+        if getattr(self, "_root_click_bound", False):
+            self._root_click_bound = False
+            try:
+                self._toplevel.unbind("<Button-1>")
+            except (AttributeError, tk.TclError):
+                pass
+        if getattr(self, "_root_escape_bound", False):
+            self._root_escape_bound = False
+            try:
+                self._toplevel.unbind("<Escape>")
+            except (AttributeError, tk.TclError):
+                pass
         super().destroy()
 
 

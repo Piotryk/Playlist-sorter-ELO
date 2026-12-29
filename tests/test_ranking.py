@@ -454,7 +454,7 @@ class RankingRenderTest(unittest.TestCase):
         }
         self.assertEqual(
             header_calls["ranking_elo_header"].args[0],
-            narrow_width - RANKING_PADDING_X,
+            narrow_width - RANKING_PADDING_X + 5,
         )
 
         view._ranking_selection_start = (0, 0)

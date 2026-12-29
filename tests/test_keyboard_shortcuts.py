@@ -1,6 +1,7 @@
 import unittest
 from types import SimpleNamespace
 
+from ui.shortcuts import SORT_SHORTCUTS
 from ui.sort_view import SortView
 
 
@@ -11,7 +12,7 @@ class _FakeRoot:
     def protocol(self, *_args):
         pass
 
-    def bind(self, sequence, callback):
+    def bind(self, sequence, callback, add=None):
         self.bindings[sequence] = callback
 
 
@@ -45,7 +46,10 @@ class KeyboardShortcutTests(unittest.TestCase):
             "<Alt-Right>": ("play_quarter", "right"),
         }
 
-        self.assertEqual(set(self.app.root.bindings), set(expected))
+        self.assertEqual(
+            set(self.app.root.bindings),
+            set(expected) | {"<Button-1>", "<Escape>"},
+        )
         self.assertNotIn("<space>", self.app.root.bindings)
         for key, action in expected.items():
             with self.subTest(key=key):
@@ -53,6 +57,52 @@ class KeyboardShortcutTests(unittest.TestCase):
                 result = self.app.root.bindings[key](object())
                 self.assertEqual(self.actions, [action])
                 self.assertEqual(result, "break")
+
+    def test_bindings_cover_every_registered_shortcut(self):
+        self.assertEqual(
+            {shortcut.sequence for shortcut in SORT_SHORTCUTS},
+            {
+                "<Left>",
+                "<Right>",
+                "<Down>",
+                "<Up>",
+                "<Shift-Left>",
+                "<Shift-Right>",
+                "<Control-Left>",
+                "<Control-Right>",
+                "<Alt-Left>",
+                "<Alt-Right>",
+            },
+        )
+        for shortcut in SORT_SHORTCUTS:
+            with self.subTest(shortcut=shortcut.name):
+                self.assertIn(shortcut.sequence, self.app.root.bindings)
+
+    def test_search_field_focus_blocks_voting_pause_and_playback_shortcuts(self):
+        entry = object()
+        self.app.search_entry = entry
+        self.app.root.focus_get = lambda: entry
+
+        for key in list(self.app.root.bindings):
+            if key in ("<Button-1>", "<Escape>"):
+                continue
+            with self.subTest(key=key):
+                self.actions.clear()
+                result = self.app.root.bindings[key](object())
+                self.assertEqual(self.actions, [])
+                self.assertEqual(result, "break")
+
+        self.actions.clear()
+        self.assertIsNone(self.app.root.bindings["<Escape>"](object()))
+        self.assertEqual(self.actions, [])
+
+    def test_shortcuts_still_work_when_search_field_is_not_focused(self):
+        self.app.search_entry = object()
+        self.app.root.focus_get = lambda: object()
+
+        result = self.app.root.bindings["<Left>"](object())
+        self.assertEqual(self.actions, [("vote", "left")])
+        self.assertEqual(result, "break")
 
     def test_one_minute_shortcut_does_not_play_short_tracks(self):
         self.app._publishing = False
