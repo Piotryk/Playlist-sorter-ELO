@@ -16,18 +16,8 @@ from ui.branding import SpotifyLink
 from ui.copyable_text import CopyableText
 from ui.language_toggle import LanguageToggle
 from ui.resize import RESIZE_DEBOUNCE_MS, primary_mouse_button_down
-from ui.shortcuts import (
-    SEARCH_NEXT_DISPLAY,
-    SEARCH_NEXT_SEQUENCE,
-    SEARCH_PREVIOUS_DISPLAY,
-    SEARCH_PREVIOUS_SEQUENCE,
-)
-from ui.text_layout import (
-    fit_title_lines,
-    normalize_search_text,
-    search_word_left_boundary,
-    search_word_right_boundary,
-)
+from ui.search_entry import SearchEntryMixin
+from ui.text_layout import fit_title_lines, normalize_search_text
 from ui.theme import (
     ACCENT,
     ACCENT_ACTIVE,
@@ -175,8 +165,11 @@ def configure_chooser_styles(root) -> None:
     )
 
 
-class PlaylistChooser(tk.Frame):
+class PlaylistChooser(SearchEntryMixin, tk.Frame):
     """Scrollable 3-column grid of playlist cards with shared F9 checkbox."""
+
+    SEARCH_PLACEHOLDER_KEY = "chooser.search_placeholder"
+    SEARCH_MATCH_ATTR = "_search_match_id"
 
     def __init__(
         self,
@@ -229,10 +222,7 @@ class PlaylistChooser(tk.Frame):
         self._pending_canvas_width: Optional[int] = None
         self._pending_canvas_height: Optional[int] = None
         self._name_wrap_px = -1
-        self._search_placeholder_active = False
-        self._search_query: Optional[str] = None
-        self._search_match_id: Optional[str] = None
-        self._search_no_results = False
+        self._init_search_state()
         self._root_click_bound = False
         self._root_escape_bound = False
         # Note: do not use the name `_root` - it would shadow tk.Misc._root().
@@ -404,47 +394,8 @@ class PlaylistChooser(tk.Frame):
 
     def _build_search_bar(self, parent) -> None:
         """F22/F20: playlist search field on the right side of the options row."""
-        self._search_placeholder_active = True
-        self.search_var = tk.StringVar(
-            master=self,
-            value=tr("chooser.search_placeholder", self.language),
-        )
-        self.search_entry = tk.Entry(
-            parent,
-            textvariable=self.search_var,
-            font=FONT_SMALL,
-            fg=MUTED,
-            bg="#222222",
-            insertbackground=TEXT,
-            relief="flat",
-            highlightthickness=1,
-            highlightbackground=CARD_BORDER,
-            highlightcolor=ACCENT,
-            width=22,
-        )
+        self.search_entry = self._create_search_entry(parent, master=self)
         self.search_entry.pack(side="right", anchor="e", padx=(16, 0))
-        self.search_var.trace_add("write", self._on_search_text_changed)
-        self.search_entry.bind("<FocusIn>", self._on_search_focus_in)
-        self.search_entry.bind("<FocusOut>", self._on_search_focus_out)
-        self.search_entry.bind(SEARCH_NEXT_SEQUENCE, self._on_search_enter)
-        self.search_entry.bind(
-            SEARCH_PREVIOUS_SEQUENCE, self._on_search_shift_enter
-        )
-        self.search_entry.bind("<Escape>", self._on_search_escape)
-        self.search_entry.bind(
-            "<Control-BackSpace>", self._on_search_delete_word_left
-        )
-        self.search_entry.bind("<Control-Delete>", self._on_search_delete_word_right)
-        self._tooltips.register_hover(
-            self.search_entry,
-            lambda: tr(
-                "search.tooltip",
-                self.language,
-                next=SEARCH_NEXT_DISPLAY,
-                previous=SEARCH_PREVIOUS_DISPLAY,
-            ),
-            can_show=lambda: not self._search_entry_has_focus(),
-        )
         if self._toplevel is not None:
             try:
                 self._toplevel.bind("<Button-1>", self._on_root_click, add="+")
@@ -631,10 +582,7 @@ class PlaylistChooser(tk.Frame):
             tooltips.refresh_language()
         if hasattr(self, "empty_label"):
             self.empty_label.configure(text=tr("chooser.empty", self.language))
-        if hasattr(self, "search_entry") and getattr(
-            self, "_search_placeholder_active", False
-        ):
-            self.search_var.set(tr("chooser.search_placeholder", self.language))
+        self._refresh_search_placeholder_language()
         for card in self.cards.values():
             card["raw_meta"] = format_playlist_meta(card["summary"], self.language)
             card["button"].configure(text=tr("chooser.select", self.language))
@@ -643,46 +591,24 @@ class PlaylistChooser(tk.Frame):
 
     # -- F22: playlist search -------------------------------------------------
 
-    def _on_search_focus_in(self, _event=None) -> None:
-        tooltips = getattr(self, "_tooltips", None)
-        if tooltips is not None:
-            tooltips.hide_hover()
-        if not getattr(self, "_search_placeholder_active", False):
-            return
-        self._search_placeholder_active = False
-        try:
-            self.search_var.set("")
-            self.search_entry.configure(fg=TEXT)
-        except (AttributeError, tk.TclError):
-            pass
+    def _search_find_matches(self, query: str) -> List[str]:
+        return self._search_matching_ids(query)
 
-    def _on_search_focus_out(self, _event=None) -> None:
-        try:
-            if self.search_var.get():
-                return
-            self._search_placeholder_active = True
-            self._set_search_no_results(False)
-            self.search_var.set(tr("chooser.search_placeholder", self.language))
-            self.search_entry.configure(fg=MUTED)
-        except (AttributeError, tk.TclError):
-            pass
+    def _search_on_highlight_changed(self) -> None:
+        self._refresh_card_highlights()
 
-    def _set_search_no_results(self, active: bool) -> None:
-        """F22: red search field border when Enter finds no playlists."""
-        active = bool(active)
-        if getattr(self, "_search_no_results", False) == active:
-            return
-        self._search_no_results = active
-        entry = getattr(self, "search_entry", None)
-        if entry is None:
-            return
-        try:
-            entry.configure(
-                highlightcolor=LOSS if active else ACCENT,
-                highlightbackground=LOSS if active else CARD_BORDER,
-            )
-        except (AttributeError, tk.TclError):
-            pass
+    def _search_on_match_selected(self, match: str) -> None:
+        self._scroll_to_playlist(match)
+
+    def _search_blur_targets(self):
+        return [
+            getattr(self, "canvas", None),
+            getattr(self, "grid_frame", None),
+            getattr(self, "_toplevel", None),
+        ]
+
+    def _search_focus_root(self):
+        return getattr(self, "_toplevel", None)
 
     def _search_matching_ids(self, query: str) -> List[str]:
         needle = normalize_search_text(query)
@@ -715,68 +641,6 @@ class PlaylistChooser(tk.Frame):
                     except (AttributeError, tk.TclError):
                         pass
 
-    def _on_search_text_changed(self, *_args) -> None:
-        if getattr(self, "_search_placeholder_active", False):
-            return
-        active_query = getattr(self, "_search_query", None)
-        has_match = getattr(self, "_search_match_id", None) is not None
-        no_results = getattr(self, "_search_no_results", False)
-        if active_query is None and not has_match and not no_results:
-            return
-        try:
-            value = self.search_var.get()
-        except (AttributeError, tk.TclError):
-            return
-        if normalize_search_text(value) == (active_query or ""):
-            return
-        self._search_query = None
-        self._search_match_id = None
-        self._set_search_no_results(False)
-        if has_match:
-            self._refresh_card_highlights()
-
-    def _on_search_enter(self, _event=None) -> str:
-        return self._navigate_search(backward=False)
-
-    def _on_search_shift_enter(self, _event=None) -> str:
-        return self._navigate_search(backward=True)
-
-    def _navigate_search(self, *, backward: bool) -> str:
-        if getattr(self, "_search_placeholder_active", False):
-            return "break"
-        query = normalize_search_text(self.search_var.get())
-        previous_query = getattr(self, "_search_query", None)
-        previous_match = getattr(self, "_search_match_id", None)
-        if not query:
-            self._search_query = None
-            self._search_match_id = None
-            self._set_search_no_results(False)
-            if previous_match is not None:
-                self._refresh_card_highlights()
-            return "break"
-
-        matches = self._search_matching_ids(query)
-        if not matches:
-            self._search_query = query
-            self._search_match_id = None
-            self._set_search_no_results(True)
-            if previous_match is not None:
-                self._refresh_card_highlights()
-            return "break"
-
-        if previous_query == query and previous_match in matches:
-            step = -1 if backward else 1
-            next_position = (matches.index(previous_match) + step) % len(matches)
-        else:
-            next_position = len(matches) - 1 if backward else 0
-        chosen_id = matches[next_position]
-        self._search_query = query
-        self._search_match_id = chosen_id
-        self._set_search_no_results(False)
-        self._refresh_card_highlights()
-        self._scroll_to_playlist(chosen_id)
-        return "break"
-
     def _scroll_to_playlist(self, playlist_id: str) -> None:
         card = self.cards.get(playlist_id)
         frame = card.get("frame") if card else None
@@ -797,145 +661,6 @@ class PlaylistChooser(tk.Frame):
         top_pixel = max(0.0, min(top_pixel, content_height - view_height))
         region_height = max(content_height, view_height)
         self.canvas.yview_moveto(top_pixel / region_height)
-
-    def _blur_search_entry(self, target=None) -> bool:
-        """F22: remove focus from the search field (Esc or click outside)."""
-        if getattr(self, "search_entry", None) is None:
-            return False
-        candidates = []
-        if target is not None and not self._is_search_entry_widget(target):
-            candidates.append(target)
-        for name in ("canvas", "grid_frame"):
-            widget = getattr(self, name, None)
-            if widget is not None and widget not in candidates:
-                candidates.append(widget)
-        root = getattr(self, "_toplevel", None)
-        if root is not None and root not in candidates:
-            candidates.append(root)
-        for widget in candidates:
-            try:
-                widget.focus_set()
-            except (AttributeError, tk.TclError):
-                continue
-            return True
-        return False
-
-    def _is_search_entry_widget(self, widget) -> bool:
-        entry = getattr(self, "search_entry", None)
-        if widget is None or entry is None:
-            return False
-        if widget is entry:
-            return True
-        entry_path = getattr(entry, "_w", None)
-        widget_path = getattr(widget, "_w", None)
-        return (
-            entry_path is not None
-            and widget_path is not None
-            and str(entry_path) == str(widget_path)
-        )
-
-    def _on_search_escape(self, _event=None) -> str:
-        tooltips = getattr(self, "_tooltips", None)
-        if tooltips is not None:
-            tooltips.handle_escape()
-        self._blur_search_entry()
-        return "break"
-
-    def _on_root_escape(self, _event=None) -> None:
-        tooltips = getattr(self, "_tooltips", None)
-        if tooltips is not None:
-            tooltips.handle_escape()
-        return None
-
-    def _on_root_click(self, event) -> None:
-        """F22: click outside the search field removes its focus; F20 closes tooltips."""
-        tooltips = getattr(self, "_tooltips", None)
-        if tooltips is not None:
-            tooltips.handle_root_click(event)
-        if not getattr(self, "search_entry", None):
-            return None
-        widget = getattr(event, "widget", None)
-        if self._is_search_entry_widget(widget):
-            return None
-        if not self._search_entry_has_focus():
-            return None
-        self._blur_search_entry(target=widget)
-        return None
-
-    def _search_selection_present(self, entry) -> bool:
-        try:
-            return bool(entry.selection_present())
-        except (AttributeError, TypeError, tk.TclError):
-            return False
-
-    def _delete_search_selection(self, entry) -> bool:
-        if not self._search_selection_present(entry):
-            return False
-        try:
-            start = int(entry.index("sel.first"))
-            end = int(entry.index("sel.last"))
-            entry.delete(start, end)
-            entry.icursor(start)
-            return True
-        except (AttributeError, TypeError, ValueError, tk.TclError):
-            return False
-
-    def _delete_search_word(self, direction: str) -> str:
-        if getattr(self, "_search_placeholder_active", False):
-            return "break"
-        entry = getattr(self, "search_entry", None)
-        if entry is None:
-            return "break"
-        try:
-            if self._delete_search_selection(entry):
-                return "break"
-            text = entry.get()
-            cursor = max(0, min(int(entry.index("insert")), len(text)))
-            if direction == "left":
-                start = search_word_left_boundary(text, cursor)
-                if start < cursor:
-                    entry.delete(start, cursor)
-                    entry.icursor(start)
-            else:
-                end = search_word_right_boundary(text, cursor)
-                if end > cursor:
-                    entry.delete(cursor, end)
-                    entry.icursor(cursor)
-        except (AttributeError, TypeError, ValueError, tk.TclError):
-            pass
-        return "break"
-
-    def _on_search_delete_word_left(self, _event=None) -> str:
-        return self._delete_search_word("left")
-
-    def _on_search_delete_word_right(self, _event=None) -> str:
-        return self._delete_search_word("right")
-
-    def _search_entry_has_focus(self) -> bool:
-        entry = getattr(self, "search_entry", None)
-        root = getattr(self, "_toplevel", None)
-        if root is None:
-            try:
-                root = self.winfo_toplevel()
-            except (AttributeError, tk.TclError):
-                return False
-        if entry is None or root is None:
-            return False
-        try:
-            focused = root.focus_get()
-        except (AttributeError, KeyError, tk.TclError):
-            try:
-                focused = root.tk.call("focus")
-            except (AttributeError, tk.TclError):
-                return False
-        if focused is entry:
-            return True
-        entry_path = getattr(entry, "_w", None)
-        return (
-            focused not in (None, "")
-            and entry_path is not None
-            and str(focused) == str(entry_path)
-        )
 
     # -- scrolling and size ----------------------------------------------------
 

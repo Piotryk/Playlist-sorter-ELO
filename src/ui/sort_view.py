@@ -46,21 +46,13 @@ from ui.branding import SpotifyLink
 from ui.copyable_text import CopyableText, ask_ok_cancel, showwarning
 from ui.language_toggle import LanguageToggle
 from ui.resize import RESIZE_DEBOUNCE_MS, primary_mouse_button_down
-from ui.shortcuts import (
-    SEARCH_NEXT_DISPLAY,
-    SEARCH_NEXT_SEQUENCE,
-    SEARCH_PREVIOUS_DISPLAY,
-    SEARCH_PREVIOUS_SEQUENCE,
-    SORT_SHORTCUTS,
-    shortcut_display,
-)
+from ui.search_entry import SearchEntryMixin
+from ui.shortcuts import SORT_SHORTCUTS, shortcut_display
 from ui.text_layout import (
     TITLE_ELLIPSIS,
     TITLE_MAX_LINES,
     fit_title_lines,
     normalize_search_text,
-    search_word_left_boundary,
-    search_word_right_boundary,
 )
 from ui.theme import (
     ACCENT,
@@ -603,8 +595,12 @@ class FixedLinesLabel:
         self.label.set_text(display, copy_text=raw)
 
 
-class SortView:
+class SortView(SearchEntryMixin):
     """Main sorting screen: comparison cards, ranking panel, controls and shortcuts."""
+
+    SEARCH_PLACEHOLDER_KEY = "ranking.search_placeholder"
+    SEARCH_MATCH_ATTR = "_search_match_key"
+
     def __init__(
         self,
         root: tk.Tk,
@@ -714,10 +710,7 @@ class SortView:
         self._ranking_photo_items: Dict[str, List[int]] = {}
         self._ranking_content_height = 0
         # F23: track search state in the ranking.
-        self._search_placeholder_active = False
-        self._search_query: Optional[str] = None
-        self._search_match_key: Optional[str] = None
-        self._search_no_results = False
+        self._init_search_state()
         # Shared notice area: the last non-empty text set is active.
         self._notice_source: Optional[str] = None
 
@@ -811,10 +804,7 @@ class SortView:
         self.reset_button.configure(text=tr("sort.reset_ratings", language))
         self.reset_removal_button.configure(text=tr("sort.reset_marks", language))
         self.ranking_title_label.configure(text=tr("ranking.title", language))
-        if hasattr(self, "search_entry") and getattr(
-            self, "_search_placeholder_active", False
-        ):
-            self.search_var.set(tr("ranking.search_placeholder", language))
+        self._refresh_search_placeholder_language()
         for _side, card in self.cards.items():
             card["remove_checkbox"].configure(text=tr("sort.removal", language))
             card["play0"].configure(text=tr("sort.play_start", language))
@@ -1812,47 +1802,10 @@ class SortView:
         self.ranking_title_label.pack(side="left")
 
         # F23: small search field next to the ranking header.
-        self._search_placeholder_active = True
-        self.search_var = tk.StringVar(
-            master=self.root,
-            value=tr("ranking.search_placeholder", self.language),
-        )
-        self.search_entry = tk.Entry(
-            ranking_header,
-            textvariable=self.search_var,
-            font=FONT_SMALL,
-            fg=MUTED,
-            bg="#222222",
-            insertbackground=TEXT,
-            relief="flat",
-            highlightthickness=1,
-            highlightbackground=CARD_BORDER,
-            highlightcolor=ACCENT,
-            width=22,
+        self.search_entry = self._create_search_entry(
+            ranking_header, master=self.root
         )
         self.search_entry.pack(side="right", padx=(8, 0))
-        self.search_var.trace_add("write", self._on_search_text_changed)
-        self.search_entry.bind("<FocusIn>", self._on_search_focus_in)
-        self.search_entry.bind("<FocusOut>", self._on_search_focus_out)
-        self.search_entry.bind(SEARCH_NEXT_SEQUENCE, self._on_search_enter)
-        self.search_entry.bind(
-            SEARCH_PREVIOUS_SEQUENCE, self._on_search_shift_enter
-        )
-        self.search_entry.bind("<Escape>", self._on_search_escape)
-        self.search_entry.bind(
-            "<Control-BackSpace>", self._on_search_delete_word_left
-        )
-        self.search_entry.bind("<Control-Delete>", self._on_search_delete_word_right)
-        self._tooltips.register_hover(
-            self.search_entry,
-            lambda: tr(
-                "search.tooltip",
-                self.language,
-                next=SEARCH_NEXT_DISPLAY,
-                previous=SEARCH_PREVIOUS_DISPLAY,
-            ),
-            can_show=lambda: not self._search_entry_has_focus(),
-        )
 
         # F24: Spotify attribution in the ranking panel footer (white logo on #121212,
         # 14 px exclusion zone = half the icon height).
@@ -1947,66 +1900,33 @@ class SortView:
 
     # -- F23: track search in the ranking ---------------------------------
 
-    def _on_search_focus_in(self, _event=None) -> None:
-        tooltips = getattr(self, "_tooltips", None)
-        if tooltips is not None:
-            tooltips.hide_hover()
-        if not getattr(self, "_search_placeholder_active", False):
-            return
-        self._search_placeholder_active = False
-        try:
-            self.search_var.set("")
-            self.search_entry.configure(fg=TEXT)
-        except (AttributeError, tk.TclError):
-            pass
+    def _search_find_matches(self, query: str) -> List[str]:
+        tracks = list(getattr(self, "_ranking_tracks", None) or ())
+        return [
+            tracks[index].track_key
+            for index in self._search_matching_indices(query)
+        ]
 
-    def _on_search_focus_out(self, _event=None) -> None:
-        try:
-            if self.search_var.get():
+    def _search_on_highlight_changed(self) -> None:
+        self._render_ranking()
+
+    def _search_on_match_selected(self, match: str) -> None:
+        for index, track in enumerate(
+            getattr(self, "_ranking_tracks", None) or ()
+        ):
+            if track.track_key == match:
+                self._scroll_ranking_to_index(index)
                 return
-            self._search_placeholder_active = True
-            self._set_search_no_results(False)
-            self.search_var.set(tr("ranking.search_placeholder", self.language))
-            self.search_entry.configure(fg=MUTED)
-        except (AttributeError, tk.TclError):
-            pass
 
-    def _set_search_no_results(self, active: bool) -> None:
-        """F23: red search field border when Enter found no matches."""
-        active = bool(active)
-        if getattr(self, "_search_no_results", False) == active:
-            return
-        self._search_no_results = active
-        entry = getattr(self, "search_entry", None)
-        if entry is None:
-            return
-        try:
-            entry.configure(
-                highlightcolor=LOSS if active else ACCENT,
-                highlightbackground=LOSS if active else CARD_BORDER,
-            )
-        except (AttributeError, tk.TclError):
-            pass
+    def _search_blur_targets(self):
+        return [
+            getattr(self, "ranking_canvas", None),
+            getattr(self, "container", None),
+            getattr(self, "root", None),
+        ]
 
-    def _on_search_text_changed(self, *_args) -> None:
-        if getattr(self, "_search_placeholder_active", False):
-            return
-        active_query = getattr(self, "_search_query", None)
-        has_highlight = getattr(self, "_search_match_key", None) is not None
-        no_results = getattr(self, "_search_no_results", False)
-        if active_query is None and not has_highlight and not no_results:
-            return
-        try:
-            value = self.search_var.get()
-        except (AttributeError, tk.TclError):
-            return
-        if normalize_search_text(value) == (active_query or ""):
-            return
-        self._search_query = None
-        self._search_match_key = None
-        self._set_search_no_results(False)
-        if has_highlight:
-            self._render_ranking()
+    def _search_focus_root(self):
+        return getattr(self, "root", None)
 
     def _search_matching_indices(self, query: str) -> List[int]:
         needle = normalize_search_text(query)
@@ -2019,162 +1939,6 @@ class SortView:
             for index, track in enumerate(tracks)
             if needle in ranking_search_text(track, language)
         ]
-
-    def _blur_search_entry(self, target=None) -> bool:
-        """F23: remove focus from the search field (Esc or click outside)."""
-        if getattr(self, "search_entry", None) is None:
-            return False
-        candidates = []
-        if target is not None and not self._is_search_entry_widget(target):
-            candidates.append(target)
-        for name in ("ranking_canvas", "container", "root"):
-            widget = getattr(self, name, None)
-            if widget is not None and widget not in candidates:
-                candidates.append(widget)
-        for widget in candidates:
-            try:
-                widget.focus_set()
-            except (AttributeError, tk.TclError):
-                continue
-            return True
-        return False
-
-    def _is_search_entry_widget(self, widget) -> bool:
-        entry = getattr(self, "search_entry", None)
-        if widget is None or entry is None:
-            return False
-        if widget is entry:
-            return True
-        entry_path = getattr(entry, "_w", None)
-        widget_path = getattr(widget, "_w", None)
-        return (
-            entry_path is not None
-            and widget_path is not None
-            and str(entry_path) == str(widget_path)
-        )
-
-    def _on_search_escape(self, _event=None) -> str:
-        tooltips = getattr(self, "_tooltips", None)
-        if tooltips is not None:
-            tooltips.handle_escape()
-        self._blur_search_entry()
-        return "break"
-
-    def _on_root_escape(self, _event=None) -> None:
-        tooltips = getattr(self, "_tooltips", None)
-        if tooltips is not None:
-            tooltips.handle_escape()
-        return None
-
-    def _on_root_click(self, event) -> None:
-        """F23: click outside the search field removes its focus; F20 closes tooltips."""
-        tooltips = getattr(self, "_tooltips", None)
-        if tooltips is not None:
-            tooltips.handle_root_click(event)
-        if not getattr(self, "search_entry", None):
-            return None
-        widget = getattr(event, "widget", None)
-        if self._is_search_entry_widget(widget):
-            return None
-        if not self._search_entry_has_focus():
-            return None
-        self._blur_search_entry(target=widget)
-        return None
-
-    def _search_selection_present(self, entry) -> bool:
-        try:
-            return bool(entry.selection_present())
-        except (AttributeError, TypeError, tk.TclError):
-            return False
-
-    def _delete_search_selection(self, entry) -> bool:
-        if not self._search_selection_present(entry):
-            return False
-        try:
-            start = int(entry.index("sel.first"))
-            end = int(entry.index("sel.last"))
-            entry.delete(start, end)
-            entry.icursor(start)
-            return True
-        except (AttributeError, TypeError, ValueError, tk.TclError):
-            return False
-
-    def _delete_search_word(self, direction: str) -> str:
-        if getattr(self, "_search_placeholder_active", False):
-            return "break"
-        entry = getattr(self, "search_entry", None)
-        if entry is None:
-            return "break"
-        try:
-            if self._delete_search_selection(entry):
-                return "break"
-            text = entry.get()
-            cursor = max(0, min(int(entry.index("insert")), len(text)))
-            if direction == "left":
-                start = search_word_left_boundary(text, cursor)
-                if start < cursor:
-                    entry.delete(start, cursor)
-                    entry.icursor(start)
-            else:
-                end = search_word_right_boundary(text, cursor)
-                if end > cursor:
-                    entry.delete(cursor, end)
-                    entry.icursor(cursor)
-        except (AttributeError, TypeError, ValueError, tk.TclError):
-            pass
-        return "break"
-
-    def _on_search_delete_word_left(self, _event=None) -> str:
-        return self._delete_search_word("left")
-
-    def _on_search_delete_word_right(self, _event=None) -> str:
-        return self._delete_search_word("right")
-
-    def _on_search_enter(self, _event=None) -> str:
-        return self._navigate_search(backward=False)
-
-    def _on_search_shift_enter(self, _event=None) -> str:
-        return self._navigate_search(backward=True)
-
-    def _navigate_search(self, *, backward: bool) -> str:
-        if getattr(self, "_search_placeholder_active", False):
-            return "break"
-        query = normalize_search_text(self.search_var.get())
-        tracks = list(getattr(self, "_ranking_tracks", None) or ())
-        previous_query = getattr(self, "_search_query", None)
-        previous_key = getattr(self, "_search_match_key", None)
-        if not query:
-            self._search_query = None
-            self._search_match_key = None
-            self._set_search_no_results(False)
-            if previous_key is not None:
-                self._render_ranking()
-            return "break"
-
-        matches = self._search_matching_indices(query)
-        if not matches:
-            self._search_query = query
-            self._search_match_key = None
-            self._set_search_no_results(True)
-            if previous_key is not None:
-                self._render_ranking()
-            return "break"
-
-        match_keys = [tracks[index].track_key for index in matches]
-        if previous_query == query and previous_key in match_keys:
-            step = -1 if backward else 1
-            next_position = (
-                match_keys.index(previous_key) + step
-            ) % len(matches)
-        else:
-            next_position = len(matches) - 1 if backward else 0
-        chosen_index = matches[next_position]
-        self._search_query = query
-        self._search_match_key = tracks[chosen_index].track_key
-        self._set_search_no_results(False)
-        self._render_ranking()
-        self._scroll_ranking_to_index(chosen_index)
-        return "break"
 
     def _scroll_ranking_to_index(self, row_index: int) -> None:
         tracks = getattr(self, "_ranking_tracks", None) or ()
@@ -2686,27 +2450,6 @@ class SortView:
             self._play_quarter(side)
         elif shortcut.action == "undo":
             self._undo()
-
-    def _search_entry_has_focus(self) -> bool:
-        entry = getattr(self, "search_entry", None)
-        root = getattr(self, "root", None)
-        if entry is None or root is None:
-            return False
-        try:
-            focused = root.focus_get()
-        except (AttributeError, KeyError, tk.TclError):
-            try:
-                focused = root.tk.call("focus")
-            except (AttributeError, tk.TclError):
-                return False
-        if focused is entry:
-            return True
-        entry_path = getattr(entry, "_w", None)
-        return (
-            focused not in (None, "")
-            and entry_path is not None
-            and str(focused) == str(entry_path)
-        )
 
     def _run_shortcut(self, action, *args) -> str:
         # F23: typing and moving in the search field must not vote,
