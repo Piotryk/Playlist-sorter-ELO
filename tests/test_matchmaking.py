@@ -84,14 +84,14 @@ class MatchmakingUiTests(unittest.TestCase):
         app._render_ranking = Mock()
         return app, left, right
 
-    def test_selecting_method_updates_session_and_renders_new_pair(self):
-        app, left, right = self.make_app()
+    def test_selecting_method_updates_session_without_rerender(self):
+        app, _left, _right = self.make_app()
 
         SortView._on_matchmaking_selected(app)
 
         app.session.set_matchmaking_method.assert_called_once_with("test")
-        app._render_pair.assert_called_once_with(left, right)
-        app._render_ranking.assert_called_once_with()
+        app._render_pair.assert_not_called()
+        app._render_ranking.assert_not_called()
 
     def test_selection_is_rolled_back_while_publishing(self):
         app = object.__new__(SortView)

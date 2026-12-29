@@ -3,10 +3,65 @@
 import hashlib
 import os
 import tempfile
+from io import BytesIO
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlparse
 
 import requests
+from PIL import Image
+
+# Only Spotify image CDN hosts are accepted for cover downloads.
+ALLOWED_COVER_HOST_SUFFIXES = (".scdn.co", ".spotifycdn.com")
+MAX_COVER_BYTES = 5 * 1024 * 1024
+MAX_COVER_PIXELS = 25_000_000
+DOWNLOAD_CHUNK_SIZE = 64 * 1024
+
+
+def is_allowed_cover_url(url) -> bool:
+    """True when `url` is an https URL on a known Spotify image CDN host."""
+    try:
+        parsed = urlparse(str(url or "").strip())
+        host = (parsed.hostname or "").lower().rstrip(".")
+    except ValueError:
+        return False
+    if parsed.scheme.lower() != "https" or not host:
+        return False
+    return any(host.endswith(suffix) for suffix in ALLOWED_COVER_HOST_SUFFIXES)
+
+
+def _is_valid_cover_image(data: bytes) -> bool:
+    """Return False for undecodable or oversized images."""
+    try:
+        with Image.open(BytesIO(data)) as image:
+            width, height = image.size
+    except Exception:
+        return False
+    return 0 < width * height <= MAX_COVER_PIXELS
+
+
+def _read_limited(response, limit: int) -> Optional[bytes]:
+    """Read response content up to `limit` bytes, or None when exceeded."""
+    headers = getattr(response, "headers", None)
+    if isinstance(headers, dict):
+        raw_length = headers.get("Content-Length")
+        try:
+            if raw_length is not None and int(raw_length) > limit:
+                return None
+        except (TypeError, ValueError):
+            pass
+    iter_content = getattr(response, "iter_content", None)
+    if not callable(iter_content):
+        content = getattr(response, "content", b"") or b""
+        return bytes(content) if len(content) <= limit else None
+    data = bytearray()
+    for chunk in iter_content(chunk_size=DOWNLOAD_CHUNK_SIZE):
+        if not chunk:
+            continue
+        if len(data) + len(chunk) > limit:
+            return None
+        data.extend(chunk)
+    return bytes(data)
 
 
 class CoverCache:
@@ -33,19 +88,32 @@ class CoverCache:
 
     def fetch_to_cache(self, url: str) -> Optional[Path]:
         """Return the cache file path; download only when no valid file exists."""
+        if not is_allowed_cover_url(url):
+            return None
         cached = self.get_cached(url)
         if cached is not None:
             return cached
 
         self.cache_dir.mkdir(parents=True, exist_ok=True)
-        response = requests.get(
-            url,
-            timeout=self.timeout,
-            headers={"User-Agent": "SpotifySortELO/1.0"},
-        )
-        response.raise_for_status()
-        data = response.content
-        if not data:
+        try:
+            response = requests.get(
+                url,
+                timeout=self.timeout,
+                headers={"User-Agent": "SpotifySortELO/1.0"},
+                stream=True,
+            )
+        except requests.RequestException:
+            return None
+        try:
+            response.raise_for_status()
+            data = _read_limited(response, MAX_COVER_BYTES)
+        except requests.RequestException:
+            return None
+        finally:
+            close = getattr(response, "close", None)
+            if callable(close):
+                close()
+        if not data or not _is_valid_cover_image(data):
             return None
 
         target = self.path_for(url)

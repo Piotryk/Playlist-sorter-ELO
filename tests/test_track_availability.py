@@ -6,8 +6,9 @@ from unittest.mock import Mock
 
 from models import PlaylistData, PlaylistItem
 from ui.app_controller import AppController
-from ui.sort_view import MUTED, WARN, SortView
-from ui.translations import playback_error_text
+from ui.sort_view import SortView
+from ui.theme import MUTED, WARN
+from ui.translations import playback_error_text, tr
 
 
 class _FakeWidget:
@@ -37,6 +38,17 @@ class _FakeLanguageToggle:
 
     def set_enabled(self, enabled):
         self.enabled = bool(enabled)
+
+
+class _FakeVar:
+    def __init__(self, value=""):
+        self.value = value
+
+    def get(self):
+        return self.value
+
+    def set(self, value):
+        self.value = value
 
 
 def _track(key="T1", uri=None, **overrides):
@@ -148,38 +160,40 @@ class AvailabilityFlowTests(unittest.TestCase):
             )
         )
 
-    def test_shortcut_play_for_unavailable_track_is_blocked_with_warning(self):
+    def test_shortcut_play_for_unavailable_track_is_blocked_silently(self):
         app = object.__new__(SortView)
         app._publishing = False
         app.playback = SimpleNamespace(play=Mock())
         app._playback_pending = 0
         app.track_availability = {"T1": False}
         app.session = SimpleNamespace(left=_track("T1"), right=None)
-        app._show_unavailable_warning = Mock()
+        app._set_playback_status = Mock()
 
         SortView._play(app, "left", 0)
 
-        app._show_unavailable_warning.assert_called_once_with(auto_warning=True)
+        app._set_playback_status.assert_not_called()
         app.playback.play.assert_not_called()
         self.assertEqual(app._playback_pending, 0)
 
-    def test_warning_uses_market_message_in_english_and_polish(self):
-        app = object.__new__(SortView)
-        app._set_playback_status = Mock()
-
+    def test_card_market_warning_uses_current_language(self):
         for language, expected in (
-            ("pl", "Utwór nie jest dostępny w Twoim rynku Spotify"),
+            ("pl", "Utwór nie jest dostępny na Twoim rynku Spotify"),
             ("en", "This track is not available in your Spotify market"),
         ):
             with self.subTest(language=language):
+                app = object.__new__(SortView)
                 app.language = language
-                app._set_playback_status.reset_mock()
-                SortView._show_unavailable_warning(app, auto_warning=True)
-                args, kwargs = app._set_playback_status.call_args
-                self.assertIn(expected, args[0])
-                self.assertEqual(args[1], WARN)
-                self.assertEqual(args[2], ("error", "unavailable", ""))
-                self.assertTrue(kwargs["auto_warning"])
+                app.playback = object()
+                app.track_availability = {"T1": False}
+                app.cards = {"left": _card(), "right": _card()}
+                app._load_cover = Mock()
+                app._fit_title = lambda title: title
+
+                SortView._render_card(app, "left", _track("T1"))
+
+                meta = app.cards["left"]["meta"]
+                self.assertIn(expected, meta.cget("text"))
+                self.assertEqual(meta.cget("fg"), WARN)
 
     def test_render_card_disables_playback_and_shows_market_warning(self):
         app = object.__new__(SortView)
@@ -197,7 +211,7 @@ class AvailabilityFlowTests(unittest.TestCase):
         self.assertEqual(card["play_quarter"].cget("state"), "disabled")
         self.assertEqual(card["play1"].cget("state"), "disabled")
         self.assertIn(
-            "Utwór nie jest dostępny w Twoim rynku Spotify",
+            "Utwór nie jest dostępny na Twoim rynku Spotify",
             card["meta"].cget("text"),
         )
         self.assertEqual(card["meta"].cget("fg"), WARN)
@@ -278,10 +292,48 @@ class AvailabilityFlowTests(unittest.TestCase):
 
     def test_playback_error_text_has_exact_market_warning(self):
         self.assertIn(
-            "Utwór nie jest dostępny w Twoim rynku Spotify",
+            "Utwór nie jest dostępny na Twoim rynku Spotify",
             playback_error_text("unavailable", "", "pl"),
         )
         self.assertNotIn("PL", playback_error_text("unavailable", "", "pl"))
+
+
+class PlaybackAvailabilityStatusTests(unittest.TestCase):
+    def _app(self, availability):
+        app = object.__new__(SortView)
+        app.language = "pl"
+        app.playback_status_var = _FakeVar("")
+        app.playback_status_label = _FakeWidget()
+        app._fit_one_line = lambda text, max_px: text
+        app._playback_queue = queue.Queue()
+        app._playback_pending = 1
+        app._playback_active = False
+        app._playback_status_spec = None
+        app.track_availability = availability
+        app.session = SimpleNamespace(left=_track("T1"), right=_track("T2"))
+        return app
+
+    def test_auto_paused_status_is_kept_for_unavailable_pair(self):
+        app = self._app({"T1": False})
+        app._playback_queue.put(("auto_paused",))
+
+        SortView._drain_playback_results(app)
+
+        self.assertEqual(
+            app.playback_status_var.get(), tr("playback.auto_paused", "pl")
+        )
+        self.assertEqual(app.playback_status_label.cget("fg"), MUTED)
+        self.assertEqual(app._playback_pending, 0)
+
+    def test_auto_paused_remains_when_pair_is_available(self):
+        app = self._app({})
+        app._playback_queue.put(("auto_paused",))
+
+        SortView._drain_playback_results(app)
+
+        self.assertEqual(
+            app.playback_status_var.get(), tr("playback.auto_paused", "pl")
+        )
 
 
 if __name__ == "__main__":

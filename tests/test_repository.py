@@ -17,6 +17,7 @@ def make_item(
     is_duplicate=False,
     occurrence=1,
     alias_track_keys=(),
+    primary_artist="",
 ):
     return PlaylistItem(
         item_key=f"{track_key}#{occurrence}",
@@ -31,6 +32,7 @@ def make_item(
         is_local=is_local,
         is_duplicate=is_duplicate,
         alias_track_keys=alias_track_keys,
+        primary_artist=primary_artist,
     )
 
 
@@ -724,6 +726,102 @@ class RepositoryTest(unittest.TestCase):
                 rating = migrated.get_track_rating(self.playlist, "A")
                 self.assertEqual(rating.rating, 1510.0)
                 self.assertFalse(rating.marked_for_removal)
+            finally:
+                migrated.close()
+
+    def test_primary_artist_is_synced_to_ratings_items_and_reset(self):
+        item = make_item(
+            0,
+            "A",
+            "A",
+            artists="Tyler, The Creator",
+            primary_artist="Tyler, The Creator",
+            name="See You Again",
+        )
+        self.sync([item])
+
+        rating = self.repo.get_track_rating(self.playlist, "A")
+        self.assertEqual(rating.artists, "Tyler, The Creator")
+        self.assertEqual(rating.primary_artist, "Tyler, The Creator")
+        stored = self.repo.get_playlist_items(self.playlist)[0]
+        self.assertEqual(stored.primary_artist, "Tyler, The Creator")
+
+        resynced = make_item(
+            0,
+            "A",
+            "A",
+            artists="Earth, Wind & Fire, The Emotions",
+            primary_artist="Earth, Wind & Fire",
+            name="Boogie Wonderland",
+        )
+        self.sync([resynced])
+        rating = self.repo.get_track_rating(self.playlist, "A")
+        self.assertEqual(rating.primary_artist, "Earth, Wind & Fire")
+        stored = self.repo.get_playlist_items(self.playlist)[0]
+        self.assertEqual(stored.primary_artist, "Earth, Wind & Fire")
+
+        self.repo.reset_ratings(self.playlist, 1500.0)
+        rating = self.repo.get_track_rating(self.playlist, "A")
+        self.assertEqual(rating.primary_artist, "Earth, Wind & Fire")
+
+    def test_existing_database_migrates_primary_artist_columns(self):
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+
+        from repository import Repository, SCHEMA_SQL
+
+        legacy_schema = SCHEMA_SQL.replace(
+            "    primary_artist TEXT NOT NULL DEFAULT '',\n", ""
+        )
+        self.assertNotIn("primary_artist", legacy_schema)
+        temporary_root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory(dir=temporary_root) as directory:
+            database_path = Path(directory) / "legacy_primary.db"
+            connection = sqlite3.connect(database_path)
+            try:
+                connection.executescript(legacy_schema)
+                connection.execute(
+                    "INSERT INTO playlists (playlist_id, name) VALUES (?, ?)",
+                    (self.playlist, "Legacy"),
+                )
+                connection.execute(
+                    "INSERT INTO ratings "
+                    "(playlist_id, track_key, rating, first_seen_at, last_seen_at) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (self.playlist, "A", 1510.0, "first", "last"),
+                )
+                connection.execute(
+                    "INSERT INTO playlist_items "
+                    "(playlist_id, item_key, position, track_key, name, artists) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (self.playlist, "A#1", 0, "A", "Song", "Artysta"),
+                )
+                connection.commit()
+            finally:
+                connection.close()
+
+            migrated = Repository(database_path)
+            try:
+                rating = migrated.get_track_rating(self.playlist, "A")
+                self.assertEqual(rating.rating, 1510.0)
+                self.assertEqual(rating.primary_artist, "")
+                stored = migrated.get_playlist_items(self.playlist)[0]
+                self.assertEqual(stored.primary_artist, "")
+                rating_columns = {
+                    row["name"]
+                    for row in migrated.conn.execute(
+                        "PRAGMA table_info(ratings)"
+                    )
+                }
+                item_columns = {
+                    row["name"]
+                    for row in migrated.conn.execute(
+                        "PRAGMA table_info(playlist_items)"
+                    )
+                }
+                self.assertIn("primary_artist", rating_columns)
+                self.assertIn("primary_artist", item_columns)
             finally:
                 migrated.close()
 

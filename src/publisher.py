@@ -14,12 +14,12 @@ from models import PlaylistItem, Rating, SyncResult
 
 
 class PublishError(Exception):
-    """Publication error with a message ready to show to the user."""
+    """Publication error carrying a machine-readable code and diagnostic detail."""
 
-    def __init__(self, message: str, code: str = "error"):
-        """Store the error code and message."""
-        super().__init__(message)
-        self.message = message
+    def __init__(self, detail: str = "", code: str = "error"):
+        """Store the error code and diagnostic detail."""
+        super().__init__(detail or code)
+        self.detail = str(detail or "")
         self.code = code
 
 
@@ -135,18 +135,6 @@ def plan_reorders(
     return operations
 
 
-def describe_sync_changes(sync: SyncResult) -> str:
-    """Short description of changes detected during playlist synchronization."""
-    parts: List[str] = []
-    if sync.new_keys:
-        parts.append(f"nowe utwory: {len(sync.new_keys)}")
-    if sync.removed_keys:
-        parts.append(f"usunięte: {len(sync.removed_keys)}")
-    if sync.reactivated_keys:
-        parts.append(f"przywrócone: {len(sync.reactivated_keys)}")
-    return ", ".join(parts)
-
-
 class Publisher:
     """Coordinate a full publication: fresh read -> sync -> reorder plan -> read-back."""
     def __init__(
@@ -182,16 +170,24 @@ class Publisher:
             remove_missing=self.remove_missing,
         )
 
+    def _resync_after_failure(self) -> None:
+        """Best-effort refresh of local state after a partially applied publish."""
+        try:
+            fresh = self._fetch_playlist()
+        except Exception:
+            return
+        try:
+            self._sync_playlist(fresh)
+        except Exception:
+            return
+
     def publish(
         self, progress_callback: Optional[Callable[[int, int], None]] = None
     ) -> PublishResult:
         """Run the publication flow and return a PublishResult."""
         data = self._fetch_playlist()
         if not data.items:
-            raise PublishError(
-                "Playlista na Spotify jest pusta — nie ma czego sortować.",
-                "empty",
-            )
+            raise PublishError("empty_playlist", "empty")
 
         sync = self._sync_playlist(data)
         ratings: Dict[str, Rating] = {
@@ -234,32 +230,37 @@ class Publisher:
             if new_snapshot:
                 snapshot_id = new_snapshot
 
-        remaining_items = [
-            item for item in data.items if int(item.position) not in removed_positions
-        ]
-        target_items = build_target_order(remaining_items, ratings)
-        current_keys = [item.item_key for item in remaining_items]
-        target_keys = [item.item_key for item in target_items]
-        operations = plan_reorders(current_keys, target_keys)
+        try:
+            remaining_items = [
+                item for item in data.items if int(item.position) not in removed_positions
+            ]
+            target_items = build_target_order(remaining_items, ratings)
+            current_keys = [item.item_key for item in remaining_items]
+            target_keys = [item.item_key for item in target_items]
+            operations = plan_reorders(current_keys, target_keys)
 
-        total = len(operations)
-        if progress_callback is not None:
-            progress_callback(0, total)
-        for index, (range_start, insert_before) in enumerate(operations, start=1):
-            new_snapshot = self.service.reorder_playlist_items(
-                self.playlist_id,
-                range_start,
-                insert_before,
-                range_length=1,
-                snapshot_id=snapshot_id,
-            )
-            if new_snapshot:
-                snapshot_id = new_snapshot
+            total = len(operations)
             if progress_callback is not None:
-                progress_callback(index, total)
+                progress_callback(0, total)
+            for index, (range_start, insert_before) in enumerate(operations, start=1):
+                new_snapshot = self.service.reorder_playlist_items(
+                    self.playlist_id,
+                    range_start,
+                    insert_before,
+                    range_length=1,
+                    snapshot_id=snapshot_id,
+                )
+                if new_snapshot:
+                    snapshot_id = new_snapshot
+                if progress_callback is not None:
+                    progress_callback(index, total)
 
-        fresh = self._fetch_playlist()
-        readback_sync = self._sync_playlist(fresh)
+            fresh = self._fetch_playlist()
+            readback_sync = self._sync_playlist(fresh)
+        except Exception:
+            if removal_items:
+                self._resync_after_failure()
+            raise
 
         expected_uris = [item.uri for item in target_items]
         actual_uris = [item.uri for item in fresh.items]

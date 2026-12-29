@@ -9,7 +9,8 @@ from elo import EloConfig, update_ratings
 from models import PlaylistItem
 from repository import Repository
 from sorter import SortSession
-from ui.sort_view import ACCENT, MUTED, WARN, SortView
+from ui.sort_view import SortView
+from ui.theme import ACCENT, MUTED, WARN
 
 
 def make_item(

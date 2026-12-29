@@ -2,23 +2,36 @@ import tests  # noqa: F401
 import unittest
 from types import SimpleNamespace
 
-from ui.sort_view import format_ranking_copy_text, format_sync_changes, selected_ranking_text
+from ui.sort_view import (
+    format_ranking_copy_row,
+    format_ranking_elo_parts,
+    format_ranking_label,
+    format_sync_changes,
+    selected_ranking_text,
+)
 
 
 class CopyableUiTests(unittest.TestCase):
     def test_ranking_row_copy_matches_visible_track_elo_and_games(self):
         track = SimpleNamespace(
+            track_key="A",
             name="Song",
             artists="Artist, Guest",
             rating=1530.5,
             games=1,
         )
+        elo_text, games_text = format_ranking_elo_parts(track)
 
+        for language in ("en", "pl"):
+            with self.subTest(language=language):
+                label = format_ranking_label(track, language)
+                self.assertEqual(
+                    format_ranking_copy_row(label, elo_text, games_text),
+                    "Artist - Song\t1531 (1)",
+                )
         self.assertEqual(
-            format_ranking_copy_text(track, "en"), "Artist - Song\t1531 (1)"
-        )
-        self.assertEqual(
-            format_ranking_copy_text(track, "pl"), "Artist - Song\t1531 (1)"
+            format_ranking_copy_row("Artist - So…", elo_text, games_text),
+            "Artist - So…\t1531 (1)",
         )
 
     def test_canvas_selection_copies_partial_and_multiple_rows(self):

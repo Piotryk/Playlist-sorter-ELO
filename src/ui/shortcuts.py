@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from typing import Any, Dict, Tuple
 
+from defaults import PLAY_FROM_MINUTE_MS, PLAY_FROM_START_MS
+
 
 @dataclass(frozen=True)
 class Shortcut:
@@ -14,9 +16,7 @@ class Shortcut:
     argument: Any = None
 
 
-# Sorter playback offsets (ms) paired with the shortcuts below.
-PLAY_FROM_START_MS = 0
-PLAY_FROM_MINUTE_MS = 60000
+# Sorter playback offsets (PLAY_FROM_START_MS, PLAY_FROM_MINUTE_MS) come from defaults.
 
 SEARCH_NEXT_DISPLAY = "Enter"
 SEARCH_PREVIOUS_DISPLAY = "Shift+Enter"

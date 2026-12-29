@@ -1,7 +1,7 @@
 import tests  # noqa: F401
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 from elo import EloConfig, EloUpdate
 from models import (

@@ -3,7 +3,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from ui.sort_view import SortView, WARN
+from ui.sort_view import SortView
+from ui.theme import WARN
 
 
 class _FakeVar:
@@ -128,7 +129,7 @@ class AutoPauseTests(unittest.TestCase):
         )
 
         with patch("ui.sort_view.showwarning") as showwarning:
-            SortView._finish_publish(app, result, error_message=None)
+            SortView._finish_publish(app, result)
 
         showwarning.assert_called_once()
         self.assertIn("nadal są oznaczone", showwarning.call_args.args[2])
@@ -150,7 +151,9 @@ class AutoPauseTests(unittest.TestCase):
         )
 
         with patch("ui.sort_view.showwarning") as showwarning:
-            SortView._finish_publish(app, result=None, error_message="API error")
+            SortView._finish_publish(
+                app, result=None, error_code="unknown", error_detail="API error"
+            )
 
         showwarning.assert_called_once()
         self.assertIn("1 oznaczonych", showwarning.call_args.args[2])

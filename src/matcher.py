@@ -34,9 +34,8 @@ class PairCandidate:
 
 @dataclass(frozen=True)
 class MatchmakingMethod:
-    """Registered pair-selection strategy with a key, label and choose callback."""
+    """Registered pair-selection strategy with a key and choose callback."""
     key: str
-    label: str
     choose: Callable[..., Optional[Pair]]
 
 
@@ -625,57 +624,46 @@ DEFAULT_MATCHMAKING_METHOD = MINI_TOURNAMENT_METHOD
 MATCHMAKING_METHODS = {
     MINI_TOURNAMENT_METHOD: MatchmakingMethod(
         key=MINI_TOURNAMENT_METHOD,
-        label="Mini-turniej (domyślny)",
         choose=_choose_mini_tournament_pair,
     ),
     NEW_TRACKS_METHOD: MatchmakingMethod(
         key=NEW_TRACKS_METHOD,
-        label="Nowe utwory",
         choose=_choose_new_tracks_pair,
     ),
     BALANCED_MATCHMAKING_METHOD: MatchmakingMethod(
         key=BALANCED_MATCHMAKING_METHOD,
-        label="Najmniej gier",
         choose=_choose_balanced_pair,
     ),
     KEEP_ONE_MATCHMAKING_METHOD: MatchmakingMethod(
         key=KEEP_ONE_MATCHMAKING_METHOD,
-        label="Zachowaj jedno",
         choose=_choose_keep_one_pair,
     ),
     RANDOM_MATCHMAKING_METHOD: MatchmakingMethod(
         key=RANDOM_MATCHMAKING_METHOD,
-        label="Losowy",
         choose=_choose_random_pair,
     ),
     FOCUS_TOP_BOTH_METHOD: MatchmakingMethod(
         key=FOCUS_TOP_BOTH_METHOD,
-        label="Focus top (oba z rozkładu)",
         choose=_choose_focus_top_both,
     ),
     FOCUS_TOP_ONE_METHOD: MatchmakingMethod(
         key=FOCUS_TOP_ONE_METHOD,
-        label="Focus top (jeden + losowy)",
         choose=_choose_focus_top_one,
     ),
     FOCUS_BOTTOM_BOTH_METHOD: MatchmakingMethod(
         key=FOCUS_BOTTOM_BOTH_METHOD,
-        label="Focus bottom (oba z rozkładu)",
         choose=_choose_focus_bottom_both,
     ),
     FOCUS_BOTTOM_ONE_METHOD: MatchmakingMethod(
         key=FOCUS_BOTTOM_ONE_METHOD,
-        label="Focus bottom (jeden + losowy)",
         choose=_choose_focus_bottom_one,
     ),
     FOCUS_MIDDLE_BOTH_METHOD: MatchmakingMethod(
         key=FOCUS_MIDDLE_BOTH_METHOD,
-        label="Focus middle (oba z rozkładu)",
         choose=_choose_focus_middle_both,
     ),
     FOCUS_MIDDLE_ONE_METHOD: MatchmakingMethod(
         key=FOCUS_MIDDLE_ONE_METHOD,
-        label="Focus middle (jeden + losowy)",
         choose=_choose_focus_middle_one,
     ),
 }

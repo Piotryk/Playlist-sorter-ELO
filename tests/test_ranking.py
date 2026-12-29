@@ -7,30 +7,24 @@ from elo import EloConfig, update_ratings
 from models import PlaylistItem, Rating
 from repository import Repository
 from ui.sort_view import (
-    ACCENT,
     DEFAULT_WINDOW_WIDTH,
-    LOSS,
     MIN_WINDOW_WIDTH,
-    MUTED,
     POSITION_CHANGE_SAME,
     RANKING_CANVAS_WIDTH,
     RANKING_CHANGE_CENTER_X,
+    RANKING_ELO_GAP,
     RANKING_ELO_GAMES_GAP,
+    RANKING_ELO_WIDTH,
     RANKING_GAMES_WIDTH,
     RANKING_MIN_CANVAS_WIDTH,
     RANKING_PADDING_X,
     RANKING_PRESORTED_COVER_X,
-    RANKING_PRESORTED_TEXT_MAX_WIDTH,
     RANKING_PRESORTED_TEXT_X,
     RANKING_ROW_HEIGHT,
-    RANKING_TEXT_MAX_WIDTH,
     RANKING_TEXT_X,
     SortView,
-    TEXT,
-    WARN,
     first_artist,
     fit_ranking_width,
-    fit_title_lines,
     format_elo,
     format_ranking_elo,
     format_ranking_elo_parts,
@@ -41,6 +35,24 @@ from ui.sort_view import (
     ranking_position_change,
     ranking_text_max_width,
     sanitize_title,
+)
+from ui.text_layout import fit_title_lines
+from ui.theme import ACCENT, LOSS, MUTED, TEXT, WARN
+
+# Expected default-width title columns (previously module constants in sort_view).
+DEFAULT_RANKING_TEXT_MAX_WIDTH = (
+    RANKING_CANVAS_WIDTH
+    - RANKING_TEXT_X
+    - RANKING_ELO_WIDTH
+    - RANKING_ELO_GAP
+    - RANKING_PADDING_X
+)
+PRESORTED_RANKING_TEXT_MAX_WIDTH = (
+    RANKING_CANVAS_WIDTH
+    - RANKING_PRESORTED_TEXT_X
+    - RANKING_ELO_WIDTH
+    - RANKING_ELO_GAP
+    - RANKING_PADDING_X
 )
 
 
@@ -296,7 +308,7 @@ class RankingRenderTest(unittest.TestCase):
         )
         # In presorted the title is shortened to its column with the position change column.
         self.assertTrue(label_text["A"].endswith("…"))
-        self.assertLessEqual(font.measure(label_text["A"]), RANKING_PRESORTED_TEXT_MAX_WIDTH)
+        self.assertLessEqual(font.measure(label_text["A"]), PRESORTED_RANKING_TEXT_MAX_WIDTH)
 
         # Selection starts at the presorted label, not at the position change column.
         view._ranking_selection_start = (0, 0)
@@ -315,14 +327,14 @@ class RankingRenderTest(unittest.TestCase):
         )
         default_fitted = fit_title_lines(
             text,
-            RANKING_TEXT_MAX_WIDTH,
+            DEFAULT_RANKING_TEXT_MAX_WIDTH,
             measure,
             max_lines=1,
             ellipsis="…",
         )
         presorted_fitted = fit_title_lines(
             text,
-            RANKING_PRESORTED_TEXT_MAX_WIDTH,
+            PRESORTED_RANKING_TEXT_MAX_WIDTH,
             measure,
             max_lines=1,
             ellipsis="…",
@@ -331,7 +343,7 @@ class RankingRenderTest(unittest.TestCase):
         self.assertTrue(presorted_fitted.endswith("…"))
         self.assertLess(len(presorted_fitted), len(default_fitted))
         self.assertLessEqual(
-            measure(presorted_fitted), RANKING_PRESORTED_TEXT_MAX_WIDTH
+            measure(presorted_fitted), PRESORTED_RANKING_TEXT_MAX_WIDTH
         )
         self.assertEqual(
             RANKING_PRESORTED_COVER_X + 16 + 8,
@@ -344,13 +356,13 @@ class RankingRenderTest(unittest.TestCase):
         narrow_text = ranking_text_max_width(narrow_width, False)
         narrow_presorted_text = ranking_text_max_width(narrow_width, True)
 
-        self.assertEqual(default_text, RANKING_TEXT_MAX_WIDTH)
+        self.assertEqual(default_text, DEFAULT_RANKING_TEXT_MAX_WIDTH)
         self.assertEqual(
             ranking_text_max_width(RANKING_CANVAS_WIDTH, True),
-            RANKING_PRESORTED_TEXT_MAX_WIDTH,
+            PRESORTED_RANKING_TEXT_MAX_WIDTH,
         )
         self.assertEqual(
-            RANKING_TEXT_MAX_WIDTH - narrow_text,
+            DEFAULT_RANKING_TEXT_MAX_WIDTH - narrow_text,
             RANKING_CANVAS_WIDTH - narrow_width,
         )
         self.assertEqual(
@@ -453,9 +465,14 @@ class RankingRenderTest(unittest.TestCase):
             call.kwargs.get("tags")[1]: call
             for call in header_canvas.create_text.call_args_list
         }
+        games_left_x = narrow_width - RANKING_PADDING_X - RANKING_GAMES_WIDTH
         self.assertEqual(
             header_calls["ranking_elo_header"].args[0],
-            narrow_width - RANKING_PADDING_X + 5,
+            games_left_x - RANKING_ELO_GAMES_GAP / 2,
+        )
+        self.assertEqual(
+            header_calls["ranking_elo_header"].kwargs.get("anchor"),
+            "center",
         )
 
         view._ranking_selection_start = (0, 0)
@@ -674,7 +691,42 @@ class RankingDisplayHelpersTest(unittest.TestCase):
         )
         self.assertEqual(format_ranking_label(track), "Nieznany artysta - Tytuł z spacjami")
         track = Rating(**{**make_track().__dict__, "artists": "  Artysta\tX ", "name": "   "})
-        self.assertEqual(format_ranking_label(track), "Artysta X - —")
+        self.assertEqual(format_ranking_label(track), "Artysta X - Bez tytułu")
+
+    def test_placeholders_are_localized_in_both_languages(self):
+        empty = Rating(**{**make_track().__dict__, "artists": "", "name": ""})
+        legacy = Rating(
+            **{
+                **make_track().__dict__,
+                "artists": "Nieznany artysta",
+                "name": "(bez tytułu)",
+            }
+        )
+        for track in (empty, legacy):
+            with self.subTest(track=track):
+                self.assertEqual(
+                    format_ranking_label(track, "en"), "Unknown artist - Untitled"
+                )
+                self.assertEqual(
+                    format_ranking_label(track, "pl"),
+                    "Nieznany artysta - Bez tytułu",
+                )
+        unavailable = Rating(
+            **{
+                **make_track().__dict__,
+                "track_key": "unavailable:3",
+                "artists": "",
+                "name": "",
+            }
+        )
+        self.assertEqual(
+            format_ranking_label(unavailable, "en"),
+            "Unknown artist - (Unavailable track)",
+        )
+        self.assertEqual(
+            format_ranking_label(unavailable, "pl"),
+            "Nieznany artysta - (niedostępny utwór)",
+        )
 
     def test_label_uses_first_artist_and_sanitized_title_only_for_display(self):
         track = Rating(
@@ -694,6 +746,43 @@ class RankingDisplayHelpersTest(unittest.TestCase):
         self.assertEqual(first_artist("  Artysta\tX "), "Artysta X")
         self.assertEqual(first_artist(""), "Nieznany artysta")
         self.assertEqual(first_artist(None), "Nieznany artysta")
+        self.assertEqual(first_artist("", "en"), "Unknown artist")
+        self.assertEqual(first_artist("Nieznany artysta", "en"), "Unknown artist")
+        self.assertEqual(first_artist("Nieznany artysta", "pl"), "Nieznany artysta")
+
+    def test_explicit_primary_artist_wins_over_comma_split(self):
+        track = Rating(
+            **{
+                **make_track().__dict__,
+                "artists": "Tyler, The Creator",
+                "primary_artist": "Tyler, The Creator",
+                "name": "See You Again",
+            }
+        )
+        self.assertEqual(
+            first_artist(track.artists, "en", track.primary_artist),
+            "Tyler, The Creator",
+        )
+        self.assertEqual(
+            format_ranking_label(track, "en"),
+            "Tyler, The Creator - See You Again",
+        )
+        self.assertEqual(
+            format_ranking_label(track, "pl"),
+            "Tyler, The Creator - See You Again",
+        )
+        fallback = Rating(
+            **{
+                **make_track().__dict__,
+                "artists": "Tyler, The Creator",
+                "primary_artist": "",
+                "name": "See You Again",
+            }
+        )
+        self.assertEqual(
+            format_ranking_label(fallback, "en"),
+            "Tyler - See You Again",
+        )
 
     def test_sanitize_title_removes_matching_segments(self):
         cases = {

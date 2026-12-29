@@ -2,98 +2,148 @@
 
 [Polish version](README%20-%20pl.md)
 
-Playlist ELO sorter helps you sort your Spotify playlist by preference by comparing tracks in pairs. You choose the track you like more, and the app updates local ELO ratings. When the order is ready, you can save it back to Spotify. Progress is stored locally, so you can close the app and come back to it later.
+Playlist ELO sorter helps you organize your Spotify playlist according to your preferences. You compare tracks in pairs, choosing the one you like more. The app builds a ranking (ELO – https://en.wikipedia.org/wiki/Elo_rating_system), which you can then save to Spotify.
+
+Progress is saved locally after every comparison, so you can stop working and come back to it later.
 
 ## Requirements
 
-- Windows and Python 3.11 (the project uses `.venv`).
-- Playback requires a Spotify Premium account and the Spotify app open on your phone or computer. Comparing, ranking, resetting, and publishing work without Premium; publishing requires an account with permission to modify the playlist.
+- Windows and Python 3.11.
 - Access to the Spotify API: [Spotify Developer Dashboard](https://developer.spotify.com/dashboard).
+- A Spotify Premium account and the Spotify app running on your phone or computer — only if you want to use playback.
 
-## Configuration
+Comparing tracks and building the ranking work without Spotify Premium. Updating the playlist on Spotify requires an account with permission to edit playlists.
 
-1. Copy `.env.example` to `.env` and fill in `SPOTIPY_CLIENT_ID`, `SPOTIPY_CLIENT_SECRET`, and `SPOTIPY_CLIENT_URL` (Redirect URIs).
-2. `SCOPE_MASTER` in `.env` must include:
-   `playlist-read-private playlist-read-collaborative playlist-modify-public playlist-modify-private user-read-private user-read-playback-state user-modify-playback-state`.
-3. After changing the permission scope, delete `data/oauth_cache` and sign in again on the next launch (Spotify will open your browser).
+## First launch
 
-Settings, comparison history, backups, and covers are stored locally in the `data/` directory. The `.env` file is not part of the repository.
-If you want to change any parameters (e.g. the parameters used to calculate ELO), they are all in `src/defaults.py`.
+1. Copy `.env.example` and name the copy `.env`.
+2. Fill in the Spotify API details in `.env`: `SPOTIPY_CLIENT_ID`, `SPOTIPY_CLIENT_SECRET`, and `SPOTIPY_CLIENT_URL`.
+3. Install the dependencies and run the app:
 
-## Language and copying text
+   ```powershell
+   python -m pip install -r requirements.txt
+   python main.py
+   ```
 
-- The app starts in English by default. The **EN | PL** switch on the playlist selection screen and in the sorting view changes the language; your choice is remembered.
+On first launch, a browser window opens where you need to sign in to Spotify and allow the app to access your playlists.
 
-## How to use
+## How to use the app
 
 ### 1. Choose a playlist
 
-On first launch, Spotify opens a browser for authorization.
+After startup you will see your playlists. Click **Select** to start sorting the selected playlist. If the list has been updated in the meantime, use the **Refresh** button.
 
-After startup, you'll see a list of your playlists (private and shared). The most recently selected playlist is highlighted. Click **Refresh** to reload the list, or **Select** on a playlist to start sorting.
+The options above the list are:
 
-Above the list is the **Pre-sorted** checkbox:
+- **Pre-sorted** (off by default) — if the playlist has no comparison history yet, gives tracks initial ratings (ELO) according to their order on the playlist. If comparison history already exists for the selected playlist, this option is ignored and the saved ratings are used.
+- **Duplicates by name** (on by default) — treats tracks with different Spotify IDs but the same title, artists, and duration as one track. Unchecking groups tracks only by their Spotify ID.
+- **Remove missing tracks from database** (off by default) — permanently removes tracks that are no longer on the Spotify playlist from the local database, together with their ratings and comparison history.
 
-- If the playlist has no comparison history yet, checking it gives tracks initial ratings based on their order in the playlist.
-- If the playlist already has comparison history, this setting is ignored and the saved ratings are used.
-- The mode is remembered for each playlist. It will be applied again after resetting ratings.
+Changes to these options apply until the app is closed. Clickable **?** next to each option shows a short description.
+
+The **Search playlists** field lets you find a playlist by part of its name (case-insensitive, with Polish characters supported). `Enter` moves to the next match, and `Shift+Enter` moves to the previous one.
 
 ### 2. Compare tracks
 
-In the sorting screen you'll see two track cards. Choose the one you like more with the **Choose** button or the `←` / `→` key. If the tracks are equally good, click **Draw** or press `↓`.
+In the sorting view you will see two track cards. Choose the one you think is better:
 
-- After each choice, the next pair appears automatically.
-- **Pairing** offers four modes: **Mini-tournament (default)** compares smaller groups of tracks with the fewest games, **Fewest games** picks pairs based on game count and rating, **Random** picks pairs at random, and **Keep one** keeps one track from the previous pair and picks its next opponent.
-- The progress bar shows how many tracks already have the minimum number of comparisons (5 by default) needed for meaningful results. Once the threshold is reached, the **Ready to sort!** status appears — you can keep comparing to refine the results.
-- On the left is the **ELO ranking** panel with the current order that will be saved to Spotify. The panel is for viewing only. Colors mean: green — winner of the last comparison, red — loser, yellow — track with no comparisons, neutral — the rest.
-- In **Pre-sorted** mode, the ranking also shows an arrow for the change relative to the starting position: green `↑` — moved up, red `↓` — moved down, neutral `-` — unchanged.
-- On each card you can check **Mark for removal**. The choice is saved together with your vote or draw; a marked track still takes part in comparisons, and its name is struck through in the ranking. It will be removed from the playlist when you update it on Spotify. You can clear marks with the **Reset marks…** button.
-- Each playlist's session is saved locally and resumed after restarting the app. New tracks on the playlist get an initial rating, and tracks removed from the playlist are skipped.
+- **Choose** or `←` / `→` — choose the left or right track.
+- **Draw** or `↓` — when both tracks are equally good.
+- **Undo** or `Ctrl` + `Z` — undo the last comparison.
+
+After each choice, the next pair appears and the ranking is updated immediately.
+
+A draw affects ratings more strongly than in the standard ELO system; when the ratings differ by at least 2 points, the favourite loses at least 1 point and the underdog gains at least 1 point.
+
+**Undo** restores the previous ratings and pair. It works up to 10 minutes after the comparison (configurable in `defaults.py`), as long as both tracks are still on the playlist. You can undo consecutive comparisons as long as they meet these conditions. **Mark for removal** marks are not changed by undo. After a failed attempt, the button is disabled until the next vote. In mini-tournament mode, undo does not restore the tournament schedule, so later pairs may differ.
+
+Each card shows the current ELO and the number of games under the title and duration, e.g. `1500 (5)`.
+
+**Pairing** lets you choose how the next matchups are selected:
+
+- **Mini-tournament (default)** — selects a group of tracks with the fewest games and plays pairs within that group. After the planned number of games it picks a new group; it tries not to repeat pairs when possible.
+- **New tracks** — picks a track with the fewest games and a random opponent.
+- **Fewest games** — first tracks with the fewest games, then pairs played less often and with similar ELO.
+- **Random** — picks pairs at random.
+- **Keep one** — keeps one track from the previous pair and randomly picks its next opponent.
+- **Focus top / bottom / middle** — prefer tracks from the top, bottom, or middle of the ranking (by default, 1/5 of the list accounts for 80% of weighted picks (configurable in `defaults.py`), but every track has a chance). Each mode has two variants: **both from the distribution** or **one + random**.
+
+The progress bar shows how many tracks have reached the minimum number of comparisons (10 by default). Once the threshold is reached, the **Ready to sort!** status appears — you can keep comparing to refine the results. The percentage only grows until every track reaches the threshold.
+
+The **ELO ranking** panel on the left shows the current order that will be saved to Spotify. The colors mean: green — winner of the last comparison, red — loser, yellow — track with no comparisons, neutral — the rest. In **Pre-sorted** mode, the ranking also shows the position change relative to the start: `+N` (moved up, green), `-N` (moved down, red), `0` (unchanged).
+
+In the ranking panel header there is a **Search tracks** field. Type part of the artist or title (case-insensitive, with Polish characters supported) and press `Enter` to go to the next match; `Shift+Enter` goes to the previous one. Changing the text clears the highlight, and no matches are indicated by a red field border. When the cursor is in the search field, arrows and other shortcuts edit the text and do not vote, draw, or play.
+
+On each card you can check **Mark for removal**. The choice is saved together with your vote or draw; a marked track still takes part in comparisons and its name is struck through in the ranking. It will be removed from the playlist when you update it on Spotify. You can clear marks with the **Reset marks 'for removal'** button.
 
 ### 3. Playback (optional)
 
-Each card has **▶ From 0:00** and **▶ From 1:00** buttons. In the header you'll find a shared **⏸ Pause** button, the **Auto-pause** checkbox, and the playback status.
+Each card has playback buttons, and the header contains a shared **Pause** button, the **Auto-pause** option, and the playback status:
 
-- Spotify must be open on an active device (phone or computer). The app selects the device automatically and remembers the last one.
-- **Auto-pause** (on by default) stops the music after a vote or draw. If you uncheck it, playback continues.
-- Tracks shorter than 75 seconds don't have an active **From 1:00** button.
-- Classic local files cannot be played through Spotify — their playback buttons are disabled. Modern Spotify “Local Files” entries work like regular tracks.
-- Playback errors (no Premium, no active device, Spotify app closed, etc.) appear as a clear message in the header and don't block comparisons.
-- Tracks unavailable in your Spotify market have disabled playback buttons, and a message appears on the card and in the header. You can still compare and save such tracks to the playlist. This doesn't apply to episodes or local files.
+- **▶ From 0:00** — start playback from the beginning of the track.
+- **▶ From 1:00** — start playback from the first minute (disabled for tracks shorter than 75 seconds).
+- **▶ From ¼** — start playback from about one quarter of the track's length.
+- **Auto-pause** (on by default) — stops playback after a vote or draw.
+- **Pause** or `↑` — manually stop playback.
+
+Spotify must be open on an active device (phone or computer); the app picks the device automatically and remembers the last one. Playback requires a Spotify Premium account.
+
+Classic local files and tracks unavailable in your Spotify market cannot be played through Spotify, and their playback buttons are disabled. Unavailable tracks show a message on the card; you can still compare them and save them to the playlist. Playback errors do not block comparisons.
 
 ### 4. Update the playlist on Spotify
 
-The **Update on Spotify** button is highlighted once the threshold is reached, but you can use it at any time.
+When you think the ranking is ready, click **Update on Spotify**. The button is highlighted once the threshold is reached (configurable in `defaults.py`), but you can use it at any time.
 
-- It orders track positions on Spotify according to the ranking panel and removes all occurrences of tracks marked for removal from Spotify. Duplicate songs are placed at the end of the playlist.
-- Changes apply only to the currently selected playlist.
-- Marked local files and other items that cannot be removed stay in the playlist and remain marked. Due to API limitations, they must be removed from the playlist manually.
-- Before saving, the app refreshes the playlist and takes any changes into account: new tracks get an initial rating, and removed tracks disappear.
-- In **Pre-sorted** mode, publishing changes the order on Spotify, but the arrows in the ranking still show the change relative to the original starting position.
-- After a successful publish, the button stays disabled until the next comparison; after an error, you can try again right away. While publishing, voting, playback, and closing the window are blocked.
+- The app orders tracks according to the ranking and removes all occurrences of tracks marked for removal. Duplicate tracks go at the end of the playlist.
+- Marked local files and other items that cannot be removed through Spotify stay on the playlist and remain marked — you need to remove them manually.
+- Before saving, the app refreshes the playlist and takes changes into account: new tracks get an initial rating, and removed tracks disappear (with **Remove missing tracks from database** enabled, they are also permanently removed from the local database).
+- In **Pre-sorted** mode, publishing changes the order on Spotify, but the `+N`/`-N`/`0` indicators still refer to the original starting position.
+- Changes apply only to the current playlist.
+- After a successful update, the button is disabled until the next comparison; after an error, you can try again right away. While updating, voting, playback, and closing the window are blocked.
 
 ### 5. Reset ratings and marks
 
-The **Reset ratings…** button is on the right side of the action row. It's useful when the user has changed or the entire playlist has been replaced.
+- **Reset ratings** — starts the ranking from scratch: clears comparison history and restores tracks to their starting state (default or according to playlist order in **Pre-sorted** mode). Before resetting, a backup is created in `data/backups/`. The reset does not change the playlist on Spotify or other playlists.
+- **Reset marks 'for removal'** — clears only **Mark for removal** marks on the current playlist. Ratings and comparison history stay unchanged.
 
-- Before resetting, a backup of the data is created automatically in `data/backups/`.
-- The reset restores active tracks to their starting state, clears comparison history, and sets progress to 0%. In **Pre-sorted** mode, all arrows in the ranking become neutral.
-- The reset doesn't change the playlist on Spotify or other playlists. If **Auto-pause** is enabled, it also stops the music.
+If **Auto-pause** is enabled, resetting ratings also stops playback.
 
-The **Reset marks…** button clears only removal marks on the current playlist. Ratings and comparison history remain unchanged.
+### 6. Import comparisons from other playlists
 
-### 6. Automatic playlist opening and other settings
+The **Import comparisons from other playlists** button copies comparison results saved for other playlists into the currently open playlist.
 
-- **Open this playlist on startup** (checkbox in the sorting view header): on the next launch, the app opens this playlist right away and skips the playlist list. The setting is remembered.
-- **Back to playlists** returns to the playlist list. It uses the cache if the list was already loaded in this session. Otherwise, the current list is fetched from Spotify.
-- **Auto-pause** is remembered locally.
+- Only comparisons whose both tracks are on the current playlist are copied. Tracks are matched by Spotify ID, aliases, and — when **Duplicates by name** is enabled — by title, artists, and duration.
+- The comparison result (winner or draw) is preserved, and the ELO ratings of the current playlist are recalculated from its current values.
+- Clicking again does not duplicate comparisons that were already imported. Changes apply only to the current playlist in the local database; the order on Spotify does not change. Before importing new comparisons, a backup is created.
+- The button is disabled while publishing.
 
-### Keyboard shortcuts
+### 7. Settings and help
 
-| Key | Action |
+- **Open this playlist on startup** — on the next launch, the app opens this playlist immediately, skipping the playlist list. **Back to playlists** returns to the list and turns this option off.
+- **EN | PL** — changes the interface language. The app starts in English by default.
+- **Tooltips** — enables or disables the hover tooltips shown when you hover the mouse over buttons.
+- Clickable **?** next to options and buttons opens a pinned description.
+
+## Keyboard shortcuts
+
+All shortcuts are defined in `ui/shortcuts.py`.
+
+| Shortcut | Action |
 |---|---|
-| `←` / `→` | choose the left / right track |
-| `↓` | mark the current pair as a draw |
-| `↑` | pause playback |
-| `Shift` + `←` / `→` | play the left / right track from 0:00 |
-| `Ctrl` + `←` / `→` | play the left / right track from 1:00 |
+| `←` / `→` | Choose the left / right track |
+| `↓` | Draw |
+| `↑` | Pause playback |
+| `Ctrl` + `Z` | Undo the last comparison |
+| `Shift` + `←` / `→` | Play the left / right track from 0:00 |
+| `Ctrl` + `←` / `→` | Play the left / right track from 1:00 |
+| `Alt` + `←` / `→` | Play the left / right track from ¼ of its length |
+| `Enter` | In the search field: next match |
+| `Shift` + `Enter` | In the search field: previous match |
+| `Esc` | Close the pinned **?** description or remove focus from the search field |
+| `Ctrl` + `Backspace` / `Delete` | In the search field: delete the word to the left / right |
+
+When the cursor is in the search field, keys edit the text and do not vote, draw, or play.
+
+## Data and progress
+
+Settings, comparison history, backups, and covers are stored in the local database in the `data/` directory. This lets you close the app and continue sorting later.

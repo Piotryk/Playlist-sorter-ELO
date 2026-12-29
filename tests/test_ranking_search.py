@@ -5,19 +5,17 @@ from unittest.mock import Mock, call
 
 from models import Rating
 from ui.sort_view import (
-    ACCENT,
-    CARD_BORDER,
-    LOSS,
     RANKING_ROW_HEIGHT,
     RANKING_SEARCH_ROW_BG,
     SortView,
-    TEXT,
-    MUTED,
-    normalize_search_text,
     ranking_search_text,
+)
+from ui.text_layout import (
+    normalize_search_text,
     search_word_left_boundary,
     search_word_right_boundary,
 )
+from ui.theme import ACCENT, CARD_BORDER, LOSS, MUTED, TEXT
 
 
 class _FakeVar:
@@ -87,9 +85,46 @@ class RankingSearchTextTests(unittest.TestCase):
         self.assertIn(normalize_search_text("  ŻÓŁĆ łó "), haystack)
         self.assertIn("łódź n", haystack)
 
-    def test_search_text_uses_first_artist_and_visible_title(self):
+    def test_search_text_uses_all_artists_and_visible_title(self):
         track = make_track("A", "Artysta A, Artysta B", "Piosenka (Radio Edit)")
-        self.assertEqual(ranking_search_text(track), "artysta a piosenka")
+        haystack = ranking_search_text(track)
+        self.assertEqual(haystack, "artysta a artysta b piosenka")
+        self.assertIn("artysta b", haystack)
+
+    def test_search_text_handles_comma_in_artist_name(self):
+        track = make_track(
+            "A",
+            "Tyler, The Creator",
+            "See You Again",
+            primary_artist="Tyler, The Creator",
+        )
+        haystack = ranking_search_text(track)
+        self.assertEqual(haystack, "tyler the creator see you again")
+        self.assertIn(normalize_search_text("tyler the creator"), haystack)
+        self.assertIn(normalize_search_text("Tyler, The Creator"), haystack)
+
+        view = make_search_view([track])
+        view.search_var.set("tyler the creator")
+        self.assertEqual(view._on_search_enter(), "break")
+        self.assertEqual(view._search_match_key, "A")
+        view._search_match_key = None
+        view.search_var.set("Tyler, The Creator")
+        self.assertEqual(view._on_search_enter(), "break")
+        self.assertEqual(view._search_match_key, "A")
+
+
+class RankingSearchSecondArtistTests(unittest.TestCase):
+    def test_search_navigation_matches_second_artist(self):
+        track = make_track(
+            "A",
+            "Artysta A, Artysta B",
+            "Piosenka",
+            primary_artist="Artysta A",
+        )
+        view = make_search_view([track])
+        view.search_var.set("artysta b")
+        self.assertEqual(view._on_search_enter(), "break")
+        self.assertEqual(view._search_match_key, "A")
 
 
 class RankingSearchNavigationTests(unittest.TestCase):

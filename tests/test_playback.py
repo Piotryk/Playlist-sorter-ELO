@@ -164,16 +164,16 @@ class PlaybackControllerTest(unittest.TestCase):
         with self.assertRaises(PlaybackError) as ctx:
             controller.play(self.uri)
         self.assertEqual(ctx.exception.code, "device")
-        self.assertIn("urządzeniu", ctx.exception.message)
+        self.assertEqual(ctx.exception.detail, "all_devices_failed")
         self.assertIsNone(self.repo.get_last_device_id())
 
-    def test_play_without_any_device_gives_readable_message(self):
+    def test_play_without_any_device_reports_device_detail(self):
         service = FakeService(devices=[])
         controller = self.controller(service)
         with self.assertRaises(PlaybackError) as ctx:
             controller.play(self.uri)
         self.assertEqual(ctx.exception.code, "device")
-        self.assertIn("Nie znaleziono urządzenia", ctx.exception.message)
+        self.assertEqual(ctx.exception.detail, "no_device")
         self.assertEqual(service.devices_calls, 1)
 
     def test_play_premium_error_does_not_retry_or_touch_device_list(self):
@@ -232,7 +232,7 @@ class PlaybackControllerTest(unittest.TestCase):
         with self.assertRaises(PlaybackError) as ctx:
             controller.pause()
         self.assertEqual(ctx.exception.code, "device")
-        self.assertIn("Nie znaleziono urządzenia", ctx.exception.message)
+        self.assertEqual(ctx.exception.detail, "no_device")
 
     def test_pause_non_device_error_propagates_immediately(self):
         self.repo.set_last_device_id("saved")
@@ -442,8 +442,7 @@ class SpotifyServicePlaybackTest(unittest.TestCase):
         with self.assertRaises(PlaybackError) as ctx:
             service.play_track("PL1", "spotify:track:T1", "dev1", 0)
         self.assertEqual(ctx.exception.code, "unavailable")
-        self.assertIn("rynku Spotify", ctx.exception.message)
-        self.assertIn("PL", ctx.exception.message)
+        self.assertEqual(ctx.exception.detail, "market=PL;reason=market")
         self.assertEqual(client.track_calls, [("T1", "PL")])
         self.assertEqual(client.start_calls, [])
         self.assertEqual(client.me_calls, 1)
@@ -465,8 +464,7 @@ class SpotifyServicePlaybackTest(unittest.TestCase):
                 "PL1", "spotify:track:T1", "dev1", 0
             )
         self.assertEqual(ctx.exception.code, "unavailable")
-        self.assertIn("niedostępny", ctx.exception.message)
-        self.assertIn("PL", ctx.exception.message)
+        self.assertEqual(ctx.exception.detail, "market=PL")
         self.assertEqual(client.start_calls, [])
 
     def test_play_track_check_errors_or_missing_signal_do_not_block(self):
@@ -523,7 +521,7 @@ class SpotifyServicePlaybackTest(unittest.TestCase):
             service.play_track("PL1", "spotify:track:T1", "dev1", 0)
 
         self.assertEqual(ctx.exception.code, "unavailable")
-        self.assertIn("rynku Spotify", ctx.exception.message)
+        self.assertEqual(ctx.exception.detail, "market=PL;reason=market")
         self.assertEqual(client.track_calls, [])
         self.assertEqual(client.start_calls, [])
         self.assertEqual(client.items_kwargs["market"], "PL")
@@ -542,7 +540,8 @@ class SpotifyServicePlaybackTest(unittest.TestCase):
         with self.assertRaises(PlaybackError) as ctx:
             make_service(client).play_track("PL1", "spotify:track:T1", "dev1", 0)
         self.assertEqual(ctx.exception.code, "premium_required")
-        self.assertIn("Premium", ctx.exception.message)
+        self.assertIn("operation=play", ctx.exception.detail)
+        self.assertIn("premium", ctx.exception.detail.lower())
 
     def test_play_track_translates_device_errors(self):
         for error in (
@@ -561,8 +560,8 @@ class SpotifyServicePlaybackTest(unittest.TestCase):
         with self.assertRaises(PlaybackError) as ctx:
             make_service(client).pause_playback("dev1")
         self.assertEqual(ctx.exception.code, "restricted")
-        self.assertIn("aplikacja Spotify jest zamknięta", ctx.exception.message)
-        self.assertNotIn("odrzuciło odtwarzanie", ctx.exception.message)
+        self.assertIn("operation=pause", ctx.exception.detail)
+        self.assertIn("Restriction violated", ctx.exception.detail)
 
     def test_pause_translates_common_causes_without_generic_playback_text(self):
         cases = (
@@ -582,24 +581,21 @@ class SpotifyServicePlaybackTest(unittest.TestCase):
                 with self.assertRaises(PlaybackError) as ctx:
                     make_service(client).pause_playback("dev1")
                 self.assertEqual(ctx.exception.code, expected_code)
-                self.assertIn(
-                    "Spotify nic teraz nie odtwarza", ctx.exception.message
-                )
-                self.assertNotIn("odrzuciło odtwarzanie", ctx.exception.message)
+                self.assertIn("operation=pause", ctx.exception.detail)
         client = FakeClient()
         client.pause_error = spotify_error(404, "Player command failed: No active device found", "NO_ACTIVE_DEVICE")
         with self.assertRaises(PlaybackError) as ctx:
             make_service(client).pause_playback("dev1")
         self.assertEqual(ctx.exception.code, "device")
-        self.assertIn("zatrzymać odtwarzania", ctx.exception.message)
-        self.assertIn("aktywnego urządzenia", ctx.exception.message)
+        self.assertIn("operation=pause", ctx.exception.detail)
+        self.assertIn("No active device found", ctx.exception.detail)
 
     def test_translate_other_statuses(self):
         self.assertEqual(translate_playback_error(spotify_error(429, "Too many requests")).code, "rate_limit")
         self.assertEqual(translate_playback_error(spotify_error(403, "Forbidden")).code, "forbidden")
         unknown = translate_playback_error(spotify_error(500, "Something broke"))
         self.assertEqual(unknown.code, "unknown")
-        self.assertIn("Something broke", unknown.message)
+        self.assertIn("Something broke", unknown.detail)
 
 
 if __name__ == "__main__":

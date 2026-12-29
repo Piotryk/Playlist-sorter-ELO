@@ -11,6 +11,8 @@ from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 from defaults import INITIAL_RATING, UNDO_WINDOW_MINUTES
 from elo import EloConfig, EloUpdate, update_ratings
 from models import (
+    LEGACY_PLACEHOLDER_TITLES,
+    LEGACY_UNKNOWN_ARTIST,
     UNDO_IMPORTED,
     UNDO_NO_COMPARISON,
     UNDO_OK,
@@ -18,7 +20,6 @@ from models import (
     UNDO_TOO_OLD,
     UNDO_UNAVAILABLE,
     ComparisonImportResult,
-    PlaylistData,
     PlaylistItem,
     Rating,
     SyncResult,
@@ -46,6 +47,7 @@ CREATE TABLE IF NOT EXISTS ratings (
     uri TEXT,
     name TEXT NOT NULL DEFAULT '',
     artists TEXT NOT NULL DEFAULT '',
+    primary_artist TEXT NOT NULL DEFAULT '',
     image_url TEXT,
     duration_ms INTEGER NOT NULL DEFAULT 0,
     is_local INTEGER NOT NULL DEFAULT 0,
@@ -72,6 +74,7 @@ CREATE TABLE IF NOT EXISTS playlist_items (
     uri TEXT,
     name TEXT NOT NULL DEFAULT '',
     artists TEXT NOT NULL DEFAULT '',
+    primary_artist TEXT NOT NULL DEFAULT '',
     image_url TEXT,
     duration_ms INTEGER NOT NULL DEFAULT 0,
     is_local INTEGER NOT NULL DEFAULT 0,
@@ -172,6 +175,7 @@ def _row_to_rating(row: sqlite3.Row) -> Rating:
         uri=row["uri"],
         name=row["name"],
         artists=row["artists"],
+        primary_artist=row["primary_artist"] or "",
         image_url=row["image_url"],
         duration_ms=int(row["duration_ms"]),
         is_local=bool(row["is_local"]),
@@ -217,6 +221,20 @@ class Repository:
                 self.conn.execute(
                     "ALTER TABLE ratings ADD COLUMN marked_for_removal "
                     "INTEGER NOT NULL DEFAULT 0"
+                )
+            if "primary_artist" not in rating_columns:
+                self.conn.execute(
+                    "ALTER TABLE ratings ADD COLUMN primary_artist "
+                    "TEXT NOT NULL DEFAULT ''"
+                )
+            item_columns = {
+                row["name"]
+                for row in self.conn.execute("PRAGMA table_info(playlist_items)")
+            }
+            if "primary_artist" not in item_columns:
+                self.conn.execute(
+                    "ALTER TABLE playlist_items ADD COLUMN primary_artist "
+                    "TEXT NOT NULL DEFAULT ''"
                 )
 
     # -- lifecycle ---------------------------------------------------------
@@ -346,9 +364,9 @@ class Repository:
         self.conn.execute(
             """
             UPDATE ratings
-            SET track_id = ?, uri = ?, name = ?, artists = ?, image_url = ?,
-                duration_ms = ?, is_local = ?, rating = ?, games = ?, wins = ?,
-                losses = ?, active = ?, marked_for_removal = ?,
+            SET track_id = ?, uri = ?, name = ?, artists = ?, primary_artist = ?,
+                image_url = ?, duration_ms = ?, is_local = ?, rating = ?, games = ?,
+                wins = ?, losses = ?, active = ?, marked_for_removal = ?,
                 first_seen_at = ?, last_seen_at = ?
             WHERE playlist_id = ? AND track_key = ?
             """,
@@ -357,6 +375,11 @@ class Repository:
                 base_row["uri"],
                 base_row["name"],
                 base_row["artists"],
+                str(
+                    base_row["primary_artist"]
+                    or newer_row["primary_artist"]
+                    or ""
+                ),
                 base_row["image_url"],
                 int(base_row["duration_ms"]),
                 int(base_row["is_local"]),
@@ -519,6 +542,7 @@ class Repository:
                     item.uri,
                     item.name,
                     item.artists,
+                    getattr(item, "primary_artist", "") or "",
                     item.image_url,
                     int(item.duration_ms),
                     int(item.is_local),
@@ -527,8 +551,9 @@ class Repository:
                     self.conn.execute(
                         """
                         UPDATE ratings
-                        SET track_id = ?, uri = ?, name = ?, artists = ?, image_url = ?,
-                            duration_ms = ?, is_local = ?, active = 1, last_seen_at = ?
+                        SET track_id = ?, uri = ?, name = ?, artists = ?,
+                            primary_artist = ?, image_url = ?, duration_ms = ?,
+                            is_local = ?, active = 1, last_seen_at = ?
                         WHERE playlist_id = ? AND track_key = ?
                         """,
                         (*metadata, now, playlist_id, track_key),
@@ -539,13 +564,20 @@ class Repository:
                     self.conn.execute(
                         """
                         INSERT INTO ratings (
-                            track_key, track_id, uri, name, artists, image_url,
-                            duration_ms, is_local, rating, games, wins, losses,
-                            active, first_seen_at, last_seen_at, playlist_id
+                            track_key, track_id, uri, name, artists, primary_artist,
+                            image_url, duration_ms, is_local, rating, games, wins,
+                            losses, active, first_seen_at, last_seen_at, playlist_id
                         )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 1, ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 1, ?, ?, ?)
                         """,
-                        (track_key, *metadata, float(initial_rating), now, now, playlist_id),
+                        (
+                            track_key,
+                            *metadata,
+                            float(initial_rating),
+                            now,
+                            now,
+                            playlist_id,
+                        ),
                     )
                     new_keys.append(track_key)
 
@@ -645,9 +677,10 @@ class Repository:
                 """
                 INSERT INTO playlist_items (
                     playlist_id, item_key, position, track_key, track_id, uri,
-                    name, artists, image_url, duration_ms, is_local, is_duplicate
+                    name, artists, primary_artist, image_url, duration_ms,
+                    is_local, is_duplicate
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -659,6 +692,7 @@ class Repository:
                         item.uri,
                         item.name,
                         item.artists,
+                        getattr(item, "primary_artist", "") or "",
                         item.image_url,
                         int(item.duration_ms),
                         int(item.is_local),
@@ -733,7 +767,7 @@ class Repository:
         rows = self.conn.execute(
             """
             SELECT item_key, position, track_key, track_id, uri, name, artists,
-                   image_url, duration_ms, is_local, is_duplicate
+                   primary_artist, image_url, duration_ms, is_local, is_duplicate
             FROM playlist_items
             WHERE playlist_id = ?
             ORDER BY position ASC
@@ -750,6 +784,7 @@ class Repository:
                 name=row["name"],
                 artists=row["artists"],
                 image_url=row["image_url"],
+                primary_artist=row["primary_artist"] or "",
                 duration_ms=int(row["duration_ms"]),
                 is_local=bool(row["is_local"]),
                 is_duplicate=bool(row["is_duplicate"]),
@@ -764,8 +799,9 @@ class Repository:
         """Return active primary tracks ordered by rating, wins and key."""
         rows = self.conn.execute(
             """
-            SELECT track_key, track_id, uri, name, artists, image_url, duration_ms,
-                   is_local, rating, games, wins, losses, active, marked_for_removal
+            SELECT track_key, track_id, uri, name, artists, primary_artist,
+                   image_url, duration_ms, is_local, rating, games, wins, losses,
+                   active, marked_for_removal
             FROM ratings
             WHERE playlist_id = ? AND active = 1
             ORDER BY rating DESC, wins DESC, track_key ASC
@@ -783,8 +819,9 @@ class Repository:
         """
         rows = self.conn.execute(
             """
-            SELECT track_key, track_id, uri, name, artists, image_url, duration_ms,
-                   is_local, rating, games, wins, losses, active, marked_for_removal
+            SELECT track_key, track_id, uri, name, artists, primary_artist,
+                   image_url, duration_ms, is_local, rating, games, wins, losses,
+                   active, marked_for_removal
             FROM ratings
             WHERE playlist_id = ? AND active = 1
             """,
@@ -819,8 +856,9 @@ class Repository:
         """Return the stored rating row for a track, or None."""
         row = self.conn.execute(
             """
-            SELECT track_key, track_id, uri, name, artists, image_url, duration_ms,
-                   is_local, rating, games, wins, losses, active, marked_for_removal
+            SELECT track_key, track_id, uri, name, artists, primary_artist,
+                   image_url, duration_ms, is_local, rating, games, wins, losses,
+                   active, marked_for_removal
             FROM ratings
             WHERE playlist_id = ? AND track_key = ?
             """,
@@ -1146,12 +1184,14 @@ class Repository:
             return None
         title = str(name or "")
         artist_text = str(artists or "")
+        title_stripped = title.strip()
+        artist_stripped = artist_text.strip()
         if (
             duration <= 0
-            or not title.strip()
-            or title.strip() in ("(bez tytułu)", "(niedostępny utwór)")
-            or not artist_text.strip()
-            or artist_text == "Nieznany artysta"
+            or not title_stripped
+            or title_stripped in LEGACY_PLACEHOLDER_TITLES
+            or not artist_stripped
+            or artist_stripped == LEGACY_UNKNOWN_ARTIST
         ):
             return None
         return (title, artist_text, duration)
@@ -1582,8 +1622,8 @@ class Repository:
     def _primary_rows_for_reset(self, playlist_id: str):
         rows = self.conn.execute(
             """
-            SELECT track_key, track_id, uri, name, artists, image_url,
-                   duration_ms, is_local, position
+            SELECT track_key, track_id, uri, name, artists, primary_artist,
+                   image_url, duration_ms, is_local, position
             FROM playlist_items
             WHERE playlist_id = ?
             ORDER BY position ASC, item_key ASC
@@ -1684,11 +1724,11 @@ class Repository:
             self.conn.execute(
                 """
                 INSERT INTO ratings (
-                    track_key, track_id, uri, name, artists, image_url,
-                    duration_ms, is_local, rating, games, wins, losses,
+                    track_key, track_id, uri, name, artists, primary_artist,
+                    image_url, duration_ms, is_local, rating, games, wins, losses,
                     active, marked_for_removal, first_seen_at, last_seen_at, playlist_id
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 1, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 1, ?, ?, ?, ?)
                 """,
                 (
                     row["track_key"],
@@ -1696,6 +1736,7 @@ class Repository:
                     row["uri"],
                     row["name"],
                     row["artists"],
+                    row["primary_artist"] or "",
                     row["image_url"],
                     int(row["duration_ms"]),
                     int(row["is_local"]),

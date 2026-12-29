@@ -192,13 +192,45 @@ class PlaylistParsingTest(unittest.TestCase):
             {"track": {"id": "T2", "uri": "spotify:track:T2", "name": "", "artists": [], "album": None, "duration_ms": "bad"}},
         ]
         items = build_playlist_items(raw)
-        self.assertEqual(items[0].name, "(bez tytułu)")
-        self.assertEqual(items[0].artists, "Nieznany artysta")
+        self.assertEqual(items[0].name, "")
+        self.assertEqual(items[0].artists, "")
+        self.assertEqual(items[0].primary_artist, "")
         self.assertIsNone(items[0].image_url)
         self.assertEqual(items[0].duration_ms, 0)
-        self.assertEqual(items[1].name, "(bez tytułu)")
-        self.assertEqual(items[1].artists, "Nieznany artysta")
+        self.assertEqual(items[1].name, "")
+        self.assertEqual(items[1].artists, "")
+        self.assertEqual(items[1].primary_artist, "")
         self.assertEqual(items[1].duration_ms, 0)
+
+    def test_primary_artist_keeps_commas_and_uses_first_api_artist(self):
+        raw = [
+            {
+                "track": {
+                    "id": "T1",
+                    "uri": "spotify:track:T1",
+                    "name": "See You Again",
+                    "artists": [{"name": "Tyler, The Creator"}],
+                    "duration_ms": 200000,
+                }
+            },
+            {
+                "track": {
+                    "id": "T2",
+                    "uri": "spotify:track:T2",
+                    "name": "Boogie Wonderland",
+                    "artists": [
+                        {"name": "Earth, Wind & Fire"},
+                        {"name": "The Emotions"},
+                    ],
+                    "duration_ms": 200000,
+                }
+            },
+        ]
+        items = build_playlist_items(raw)
+        self.assertEqual(items[0].artists, "Tyler, The Creator")
+        self.assertEqual(items[0].primary_artist, "Tyler, The Creator")
+        self.assertEqual(items[1].artists, "Earth, Wind & Fire, The Emotions")
+        self.assertEqual(items[1].primary_artist, "Earth, Wind & Fire")
 
     def test_unavailable_item_does_not_crash_and_keeps_position(self):
         raw = [
@@ -212,8 +244,10 @@ class PlaylistParsingTest(unittest.TestCase):
         self.assertEqual([it.position for it in items], [0, 1, 2, 3])
         self.assertEqual(items[0].track_key, "T1")
         self.assertEqual(items[3].track_key, "T2")
-        self.assertIn("niedostępny", items[1].name)
-        self.assertIn("niedostępny", items[2].name)
+        self.assertEqual(items[1].name, "")
+        self.assertEqual(items[2].name, "")
+        self.assertTrue(items[1].track_key.startswith("unavailable:"))
+        self.assertTrue(items[2].track_key.startswith("unavailable:"))
         self.assertIsNone(items[1].uri)
         self.assertIsNone(items[2].uri)
         self.assertEqual(len({it.item_key for it in items}), 4)
@@ -224,7 +258,8 @@ class PlaylistParsingTest(unittest.TestCase):
         self.assertEqual(len(items), 1)
         self.assertTrue(items[0].is_local)
         self.assertEqual(items[0].track_key, "local:spotify:local:X:Y:Z:10")
-        self.assertEqual(items[0].artists, "Nieznany artysta")
+        self.assertEqual(items[0].artists, "")
+        self.assertEqual(items[0].primary_artist, "")
         self.assertIsNone(items[0].image_url)
 
     def test_local_file_episode_uses_show_name_and_episode_image(self):
@@ -274,12 +309,15 @@ class PlaylistParsingTest(unittest.TestCase):
         self.assertEqual(first.track_key, "EP1")
         self.assertEqual(first.uri, "spotify:episode:EP1")
         self.assertEqual(first.artists, "Local Files")
+        self.assertEqual(first.primary_artist, "Local Files")
         self.assertEqual(first.image_url, "http://img/episode")
         self.assertFalse(first.is_local)
         self.assertEqual(first.duration_ms, 361395)
         self.assertEqual(second.artists, "Wydawca")
+        self.assertEqual(second.primary_artist, "Wydawca")
         self.assertEqual(second.image_url, "http://img/show2")
-        self.assertEqual(third.artists, "Nieznany artysta")
+        self.assertEqual(third.artists, "")
+        self.assertEqual(third.primary_artist, "")
         self.assertIsNone(third.image_url)
 
     def test_episode_with_artists_keeps_them_and_album_images_win(self):
@@ -373,7 +411,7 @@ class PlaylistParsingTest(unittest.TestCase):
         self.assertIsNone(items[3].restriction_reason)
 
 
-from spotify_service import SpotifyService, build_playlist_summaries, translate_fetch_error
+from spotify_service import SpotifyService, build_playlist_summaries
 
 
 class FakeLibraryClient:
@@ -647,13 +685,6 @@ class PlaylistSummaryParsingTest(unittest.TestCase):
         self.assertNotIn("market", client.kwargs)
         self.assertIsNone(data.items[0].is_playable)
 
-    def test_translate_fetch_errors(self):
-        from spotipy.exceptions import SpotifyException
-
-        self.assertIn("Autoryzacja", translate_fetch_error(SpotifyException(401, -1, "x"), "pl"))
-        self.assertIn("Nie znaleziono", translate_fetch_error(SpotifyException(404, -1, "x"), "pl"))
-        self.assertIn("ograniczy", translate_fetch_error(SpotifyException(429, -1, "x"), "pl"))
-        self.assertIn("HTTP 500", translate_fetch_error(SpotifyException(500, -1, ""), "pl"))
 
 
 if __name__ == "__main__":

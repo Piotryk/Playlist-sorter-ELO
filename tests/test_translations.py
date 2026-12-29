@@ -10,6 +10,7 @@ from ui.translations import (
     matchmaking_label,
     normalize_language,
     playback_error_text,
+    publish_error_text,
     translation_keys,
     tr,
     validate_catalogs,
@@ -122,8 +123,63 @@ class TranslationCatalogTests(unittest.TestCase):
     def test_api_errors_are_localized_and_retain_diagnostic_details(self):
         self.assertIn("HTTP 503", fetch_error_text(503, "", "en"))
         self.assertIn("HTTP 503", fetch_error_text(503, "", "pl"))
+        self.assertIn("Autoryzacja", fetch_error_text(401, "", "pl"))
+        self.assertIn("authorization", fetch_error_text(401, "", "en").lower())
         self.assertIn("PL", playback_error_text("unavailable", "kraj: PL", "en"))
+        self.assertIn(
+            "PL",
+            playback_error_text("unavailable", "market=PL;reason=market", "en"),
+        )
         self.assertIn("Szczegóły techniczne", playback_error_text("unknown", "API detail", "pl"))
+        self.assertIn("Technical details", playback_error_text("unknown", "API detail", "en"))
+
+    def test_publish_errors_are_localized_in_both_languages(self):
+        codes = (
+            "empty",
+            "auth",
+            "scope",
+            "forbidden",
+            "not_found",
+            "snapshot",
+            "rate_limit",
+        )
+        for language in SUPPORTED_LANGUAGES:
+            for code in codes:
+                with self.subTest(language=language, code=code):
+                    text = publish_error_text(code, "", language)
+                    self.assertTrue(text.strip())
+                    self.assertNotIn("publish.error.", text)
+        self.assertIn("SCOPE_MASTER", publish_error_text("scope", "", "en"))
+        self.assertIn("SCOPE_MASTER", publish_error_text("scope", "", "pl"))
+        self.assertIn("playlist-modify-public", publish_error_text("scope", "", "en"))
+        self.assertIn("API error", publish_error_text("unknown", "API error", "en"))
+        self.assertIn("API error", publish_error_text("unknown", "API error", "pl"))
+        self.assertIn("unknown error", publish_error_text("unknown", "", "en"))
+        self.assertIn("nieznany błąd", publish_error_text("unknown", "", "pl"))
+
+    def test_english_publish_errors_do_not_contain_polish_phrases(self):
+        polish_fragments = (
+            "Brak uprawnień",
+            "odmówiło",
+            "Nie znaleziono",
+            "spróbuj ponownie",
+            "nieznany błąd",
+            "jest pusta",
+        )
+        for code in (
+            "empty",
+            "auth",
+            "scope",
+            "forbidden",
+            "not_found",
+            "snapshot",
+            "rate_limit",
+            "unknown",
+        ):
+            with self.subTest(code=code):
+                text = publish_error_text(code, "", "en")
+                for fragment in polish_fragments:
+                    self.assertNotIn(fragment, text)
 
 
 if __name__ == "__main__":

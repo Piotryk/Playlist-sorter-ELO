@@ -22,7 +22,13 @@ from ui.shortcuts import (
     SEARCH_PREVIOUS_DISPLAY,
     SEARCH_PREVIOUS_SEQUENCE,
 )
-from ui.sort_view import (
+from ui.text_layout import (
+    fit_title_lines,
+    normalize_search_text,
+    search_word_left_boundary,
+    search_word_right_boundary,
+)
+from ui.theme import (
     ACCENT,
     ACCENT_ACTIVE,
     ACCENT_PRESSED,
@@ -37,10 +43,6 @@ from ui.sort_view import (
     MUTED,
     TEXT,
     WARN,
-    fit_title_lines,
-    normalize_search_text,
-    search_word_left_boundary,
-    search_word_right_boundary,
 )
 from ui.tooltip import TooltipManager, TooltipToggle, make_help_button
 from ui.translations import normalize_language, tr
@@ -584,11 +586,6 @@ class PlaylistChooser(tk.Frame):
             bool(self.group_duplicates_var.get()),
             bool(self.remove_missing_var.get()),
         )
-
-    def update_highlight(self, playlist_id: Optional[str]) -> None:
-        """Set the highlighted playlist ID and refresh card frames."""
-        self.last_playlist_id = playlist_id
-        self._refresh_card_highlights()
 
     def _language_selected(self, language: str) -> None:
         if self._on_language_change is not None:

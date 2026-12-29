@@ -128,7 +128,7 @@ class SorterTest(unittest.TestCase):
                 calls.append(True)
                 return next_pair
 
-            method = MatchmakingMethod("fixed", "Para testowa", fixed_pair)
+            method = MatchmakingMethod("fixed", fixed_pair)
             MATCHMAKING_METHODS["fixed"] = method
 
             self.assertTrue(session.set_matchmaking_method("fixed"))

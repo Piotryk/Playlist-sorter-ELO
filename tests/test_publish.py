@@ -8,13 +8,13 @@ from publisher import (
     Publisher,
     PublishError,
     build_target_order,
-    describe_sync_changes,
     plan_reorders,
     simulate_reorder,
 )
 from repository import Repository
 from spotify_service import SpotifyService, translate_publish_error
 from spotipy.exceptions import SpotifyException
+from ui.translations import publish_error_text
 
 
 def make_item(
@@ -192,9 +192,9 @@ class FakePublishService:
             }
         )
         if self.fail_at_call == call_index:
-            raise PublishError("Spotify odrzuciło zmianę kolejności.", "forbidden")
+            raise PublishError("reorder_failed", "forbidden")
         if self.snapshot is not None and snapshot_id != self.snapshot:
-            raise PublishError("Nieaktualny snapshot.", "snapshot")
+            raise PublishError("stale_snapshot", "snapshot")
         if self.apply:
             keys = [item.item_key for item in self.items]
             new_keys = simulate_reorder(keys, range_start, insert_before, range_length)
@@ -447,6 +447,68 @@ class PublisherTest(unittest.TestCase):
         self.assertEqual(len(service.reorder_calls), 2)
         self.assertEqual(len(service.fetch_calls), 1)
 
+    def test_publish_reorder_failure_after_removal_resyncs_local_database(self):
+        items = [make_item(0, "A"), make_item(1, "B"), make_item(2, "C")]
+        service = FakePublishService(items)
+        service.fail_at_call = 1
+        publisher = Publisher(service, self.repo, self.playlist_id)
+        self.repo.sync_playlist(self.playlist_id, "Testy", items, snapshot_id="s0")
+        with self.repo.conn:
+            self.repo.conn.execute(
+                "UPDATE ratings SET marked_for_removal = 1 "
+                "WHERE playlist_id = ? AND track_key = 'A'",
+                (self.playlist_id,),
+            )
+        self.set_rating("B", 1400.0, wins=0, games=1)
+        self.set_rating("C", 1700.0, wins=2, games=2)
+
+        with self.assertRaises(PublishError) as ctx:
+            publisher.publish()
+
+        self.assertEqual(ctx.exception.code, "forbidden")
+        self.assertEqual(len(service.remove_calls), 1)
+        self.assertEqual(len(service.reorder_calls), 1)
+        self.assertEqual(len(service.fetch_calls), 2)
+        active_keys = {
+            rating.track_key
+            for rating in self.repo.get_active_tracks(self.playlist_id)
+        }
+        self.assertEqual(active_keys, {"B", "C"})
+        self.assertFalse(
+            self.repo.get_track_rating(self.playlist_id, "A").active
+        )
+
+    def test_publish_resync_failure_does_not_mask_original_error(self):
+        class FailingResyncService(FakePublishService):
+            def fetch_playlist(self, playlist_id, **kwargs):
+                if len(self.fetch_calls) >= 1:
+                    self.fetch_calls.append(playlist_id)
+                    raise RuntimeError("resync fetch failed")
+                return super().fetch_playlist(playlist_id, **kwargs)
+
+        items = [make_item(0, "A"), make_item(1, "B"), make_item(2, "C")]
+        service = FailingResyncService(items)
+        service.fail_at_call = 1
+        publisher = Publisher(service, self.repo, self.playlist_id)
+        self.repo.sync_playlist(self.playlist_id, "Testy", items, snapshot_id="s0")
+        with self.repo.conn:
+            self.repo.conn.execute(
+                "UPDATE ratings SET marked_for_removal = 1 "
+                "WHERE playlist_id = ? AND track_key = 'A'",
+                (self.playlist_id,),
+            )
+        self.set_rating("B", 1400.0, wins=0, games=1)
+        self.set_rating("C", 1700.0, wins=2, games=2)
+
+        with self.assertRaises(PublishError) as ctx:
+            publisher.publish()
+
+        self.assertEqual(ctx.exception.code, "forbidden")
+        self.assertEqual(len(service.remove_calls), 1)
+        self.assertEqual(len(service.reorder_calls), 1)
+        self.assertEqual(len(service.fetch_calls), 2)
+        self.assertTrue(self.repo.get_track_rating(self.playlist_id, "A").active)
+
     def test_publish_new_track_gets_initial_rating_and_is_verified(self):
         items = [make_item(0, "NEW"), make_item(1, "OLD")]
         service = FakePublishService(items)
@@ -531,14 +593,24 @@ class TranslatePublishErrorTest(unittest.TestCase):
             self.error(403, "The user does not have the required scope")
         )
         self.assertEqual(scope.code, "scope")
-        self.assertIn("SCOPE_MASTER", scope.message)
+        self.assertIn("scope", scope.detail.lower())
+        self.assertIn(
+            "SCOPE_MASTER", publish_error_text(scope.code, scope.detail, "pl")
+        )
+        self.assertIn(
+            "SCOPE_MASTER", publish_error_text(scope.code, scope.detail, "en")
+        )
         other = translate_publish_error(self.error(403, "Forbidden"))
         self.assertEqual(other.code, "forbidden")
-        self.assertIn("Spotify", other.message)
+        self.assertIn("Forbidden", other.detail)
+        self.assertIn(
+            "Spotify", publish_error_text(other.code, other.detail, "en")
+        )
 
     def test_unknown_contains_message(self):
         error = translate_publish_error(self.error(500, "Something broke"))
-        self.assertIn("Something broke", error.message)
+        self.assertEqual(error.code, "unknown")
+        self.assertIn("Something broke", error.detail)
 
 
 class FakeReorderClient:
@@ -646,23 +718,6 @@ class SpotifyServicePublishTest(unittest.TestCase):
         with self.assertRaises(PublishError) as ctx:
             self.service(FakeReorderClient(error=error)).reorder_playlist_items("PL1", 0, 1)
         self.assertEqual(ctx.exception.code, "forbidden")
-
-
-class DescribeSyncChangesTest(unittest.TestCase):
-    def test_empty_changes(self):
-        from models import SyncResult
-
-        sync = SyncResult((), (), (), 2, 0, 2)
-        self.assertEqual(describe_sync_changes(sync), "")
-
-    def test_lists_changes(self):
-        from models import SyncResult
-
-        sync = SyncResult(("A",), ("B",), ("C", "D"), 2, 1, 5)
-        description = describe_sync_changes(sync)
-        self.assertIn("nowe utwory: 1", description)
-        self.assertIn("usunięte: 2", description)
-        self.assertIn("przywrócone: 1", description)
 
 
 if __name__ == "__main__":

@@ -6,10 +6,9 @@ import spotipy
 from spotipy.exceptions import SpotifyException
 from spotipy.oauth2 import SpotifyOAuth
 
-from models import PlaylistData, PlaylistItem, PlaylistSummary
+from models import PlaylistData, PlaylistItem, PlaylistSummary, UNAVAILABLE_TRACK_KEY_PREFIX
 from playback import Device, PlaybackError
 from publisher import PublishError
-from ui.translations import fetch_error_text
 
 
 def _coerce_int(value: Any) -> Optional[int]:
@@ -90,19 +89,37 @@ def _is_episode(track: Mapping[str, Any]) -> bool:
     )
 
 
-def _resolve_artists(track: Mapping[str, Any]) -> str:
-    artists = _join_artists(track.get("artists"))
-    if artists:
-        return artists
-    # Episodes have no `artists` field — instead of "Unknown artist" we show
-    # the show name ("Local Files" for local files), falling back to the publisher.
+def _episode_artist(track: Mapping[str, Any]) -> str:
+    """Show name (or publisher) used as the artist for episode items."""
     if _is_episode(track):
         show = track.get("show")
         if isinstance(show, Mapping):
             label = show.get("name") or show.get("publisher")
             if label:
                 return str(label)
-    return "Nieznany artysta"
+    return ""
+
+
+def _resolve_artists(track: Mapping[str, Any]) -> str:
+    artists = _join_artists(track.get("artists"))
+    if artists:
+        return artists
+    # Episodes have no `artists` field: show the show name ("Local Files" for
+    # local files), falling back to the publisher. An empty value means unknown;
+    # the UI localizes it for presentation.
+    return _episode_artist(track)
+
+
+def _resolve_primary_artist(track: Mapping[str, Any]) -> str:
+    """Explicit first artist from the API (never split on commas)."""
+    artists = track.get("artists")
+    if isinstance(artists, (list, tuple)):
+        for artist in artists:
+            if isinstance(artist, Mapping):
+                name = artist.get("name")
+                if name:
+                    return str(name)
+    return _episode_artist(track)
 
 
 def _parse_playability(wrapper: Mapping[str, Any], track: Mapping[str, Any]):
@@ -163,7 +180,7 @@ def build_playlist_items(
                 track = None
 
         if track is None:
-            track_key = f"unavailable:{position}"
+            track_key = f"{UNAVAILABLE_TRACK_KEY_PREFIX}{position}"
             occurrences[track_key] = 1
             result.append(
                 PlaylistItem(
@@ -172,7 +189,7 @@ def build_playlist_items(
                     track_key=track_key,
                     track_id=None,
                     uri=None,
-                    name="(niedostępny utwór)",
+                    name="",
                     artists="",
                     image_url=None,
                     duration_ms=0,
@@ -229,8 +246,9 @@ def build_playlist_items(
         else:
             base_key = f"unknown:{position}"
 
-        name = str(track.get("name") or "(bez tytułu)")
+        name = str(track.get("name") or "")
         artists = _resolve_artists(track)
+        primary_artist = _resolve_primary_artist(track)
         # Classic local files (`is_local=True`) never have cover art.
         image_url = None if is_local else _pick_image(track)
         try:
@@ -247,7 +265,6 @@ def build_playlist_items(
             and duration_ms > 0
             and str(track.get("name") or "").strip()
             and artists
-            and artists != "Nieznany artysta"
         ):
             metadata_key = (name, artists, duration_ms)
 
@@ -291,6 +308,7 @@ def build_playlist_items(
                 is_playable=is_playable,
                 restriction_reason=restriction_reason,
                 alias_track_keys=alias_track_keys,
+                primary_artist=primary_artist,
             )
         )
 
@@ -341,142 +359,72 @@ def build_playlist_summaries(raw_items: Sequence[Any]) -> List[PlaylistSummary]:
     return result
 
 
-def translate_fetch_error(exc: SpotifyException, language: str = "en") -> str:
-    """Return a localized fetch error while retaining unknown API diagnostics."""
-    raw_message = str(getattr(exc, "msg", "") or "")
-    return fetch_error_text(int(exc.http_status or 0), raw_message, language)
-
-
 def translate_playback_error(
     exc: SpotifyException, operation: str = "play"
 ) -> PlaybackError:
-    """Translate a spotipy exception into PlaybackError with a readable message.
+    """Map a spotipy playback exception to a PlaybackError code and detail.
 
-    `operation="pause"` translates the most common pause failure causes (nothing
-    playing / Spotify app closed) without extra API requests.
+    The core carries no localized user text; `operation` (`play` / `pause`) and
+    the raw API diagnostics are kept in `detail` for presentation and debugging.
     """
     reason = str(getattr(exc, "reason", "") or "").upper()
     raw_msg = str(getattr(exc, "msg", "") or "")
     message = raw_msg.splitlines()[-1].strip() if raw_msg else ""
     details = f"{message} {getattr(exc, 'reason', '') or ''}".lower()
-    is_pause = operation == "pause"
-    pause_hint = (
-        "Nie udało się zatrzymać odtwarzania — Spotify nic teraz nie odtwarza "
-        "albo aplikacja Spotify jest zamknięta. Otwórz aplikację Spotify "
-        "i spróbuj ponownie."
-    )
+    parts = [f"operation={operation}"]
+    if message:
+        parts.append(message)
+    if exc.http_status:
+        parts.append(f"http_status={exc.http_status}")
+    detail = "; ".join(parts)
 
     if reason == "PREMIUM_REQUIRED" or "premium" in details:
-        return PlaybackError(
-            "Odtwarzanie z aplikacji wymaga konta Spotify Premium.",
-            "premium_required",
-        )
+        return PlaybackError(detail, "premium_required")
     if (
         reason in ("NO_ACTIVE_DEVICE", "DEVICE_NOT_FOUND")
         or "no active device" in details
         or "device not found" in details
     ):
-        if is_pause:
-            return PlaybackError(
-                "Nie udało się zatrzymać odtwarzania — Spotify nie ma aktywnego "
-                "urządzenia (aplikacja Spotify może być zamknięta).",
-                "device",
-            )
-        return PlaybackError(
-            "Nie znaleziono aktywnego urządzenia Spotify. Otwórz aplikację Spotify "
-            "na telefonie lub komputerze i spróbuj ponownie.",
-            "device",
-        )
+        return PlaybackError(detail, "device")
     if exc.http_status == 401:
-        return PlaybackError(
-            "Autoryzacja Spotify wygasła lub jest niepełna — uruchom aplikację ponownie.",
-            "auth",
-        )
+        return PlaybackError(detail, "auth")
     if exc.http_status == 429:
-        return PlaybackError(
-            "Spotify chwilowo ograniczyło liczbę zapytań — odczekaj chwilę i spróbuj ponownie.",
-            "rate_limit",
-        )
+        return PlaybackError(detail, "rate_limit")
     if "restriction" in details or "restricted" in details:
-        if is_pause:
-            return PlaybackError(pause_hint, "restricted")
-        return PlaybackError(
-            "Spotify odrzuciło odtwarzanie (utwór niedostępny lub ograniczenie "
-            "urządzenia/konta).",
-            "restricted",
-        )
+        return PlaybackError(detail, "restricted")
     if exc.http_status == 403:
-        if is_pause:
-            return PlaybackError(pause_hint, "forbidden")
-        return PlaybackError(
-            "Spotify odmówiło odtwarzania (sprawdź konto Premium i dostępność utworu).",
-            "forbidden",
-        )
-    if is_pause:
-        if message:
-            return PlaybackError(f"{pause_hint} Szczegóły: {message}", "unknown")
-        return PlaybackError(pause_hint, "unknown")
-    if message:
-        return PlaybackError(
-            f"Spotify odrzuciło operację odtwarzania: {message}",
-            "unknown",
-        )
-    return PlaybackError(
-        f"Nie udało się wykonać operacji odtwarzania (HTTP {exc.http_status}).",
-        "unknown",
-    )
+        return PlaybackError(detail, "forbidden")
+    return PlaybackError(detail, "unknown")
 
 
 def translate_publish_error(exc: SpotifyException) -> PublishError:
-    """Translate a spotipy exception during reordering into PublishError."""
+    """Map a spotipy exception during publication to a PublishError code and detail."""
     reason = str(getattr(exc, "reason", "") or "")
     raw_msg = str(getattr(exc, "msg", "") or "")
     message = raw_msg.splitlines()[-1].strip() if raw_msg else ""
     details = f"{message} {reason}".lower()
+    parts = []
+    if message:
+        parts.append(message)
+    if exc.http_status:
+        parts.append(f"http_status={exc.http_status}")
+    if reason:
+        parts.append(f"reason={reason}")
+    detail = "; ".join(parts)
 
     if exc.http_status == 401:
-        return PublishError(
-            "Autoryzacja Spotify wygasła lub jest niepełna — uruchom aplikację ponownie.",
-            "auth",
-        )
+        return PublishError(detail, "auth")
     if exc.http_status == 403:
         if "scope" in details:
-            return PublishError(
-                "Brak uprawnień do modyfikacji playlisty. Sprawdź, czy SCOPE_MASTER w .env "
-                "zawiera playlist-modify-public i playlist-modify-private, usuń "
-                "data/oauth_cache i zaloguj się ponownie.",
-                "scope",
-            )
-        return PublishError(
-            "Spotify odmówiło zmiany kolejności playlisty (brak uprawnień do edycji "
-            "tej playlisty).",
-            "forbidden",
-        )
+            return PublishError(detail, "scope")
+        return PublishError(detail, "forbidden")
     if exc.http_status == 404:
-        return PublishError(
-            "Nie znaleziono playlisty na Spotify (sprawdź PLAYLIST_ID).",
-            "not_found",
-        )
+        return PublishError(detail, "not_found")
     if "snapshot" in details:
-        return PublishError(
-            "Playlista zmieniła się w trakcie publikacji (nieaktualny snapshot) — "
-            "spróbuj ponownie.",
-            "snapshot",
-        )
+        return PublishError(detail, "snapshot")
     if exc.http_status == 429:
-        return PublishError(
-            "Spotify chwilowo ograniczyło liczbę zapytań — odczekaj chwilę i spróbuj ponownie.",
-            "rate_limit",
-        )
-    if message:
-        return PublishError(
-            f"Spotify odrzuciło zmianę kolejności: {message}",
-            "unknown",
-        )
-    return PublishError(
-        f"Nie udało się zmienić kolejności playlisty (HTTP {exc.http_status}).",
-        "unknown",
-    )
+        return PublishError(detail, "rate_limit")
+    return PublishError(detail, "unknown")
 
 
 class SpotifyService:
@@ -629,16 +577,16 @@ class SpotifyService:
         return self._market
 
     @staticmethod
-    def _track_unavailable_message(
+    def _unavailability_detail(
         market: Optional[str], restriction_reason: Optional[str]
     ) -> str:
-        suffix = f" (kraj: {market})" if market else ""
-        if restriction_reason == "market":
-            return f"Utwór nie jest dostępny w Twoim rynku Spotify{suffix}."
-        return (
-            "Spotify oznacza ten utwór jako niedostępny do odtworzenia"
-            f"{suffix}."
-        )
+        """Build language-neutral diagnostic detail for an unavailable track."""
+        parts = []
+        if market:
+            parts.append(f"market={market}")
+        if restriction_reason:
+            parts.append(f"reason={restriction_reason}")
+        return ";".join(parts)
 
     def _remember_playability(
         self, items: Sequence[PlaylistItem], market: Optional[str]
@@ -657,7 +605,7 @@ class SpotifyService:
             if _track_id_from_uri(item.uri) is None or item.is_playable is None:
                 continue
             if not item.is_playable:
-                updates[item.uri] = self._track_unavailable_message(
+                updates[item.uri] = self._unavailability_detail(
                     market, item.restriction_reason
                 )
             elif item.uri not in updates:
@@ -704,9 +652,9 @@ class SpotifyService:
         reason_code = ""
         if isinstance(restrictions, Mapping):
             reason_code = str(restrictions.get("reason") or "").strip().lower()
-        message = self._track_unavailable_message(market, reason_code)
-        cache[track_uri] = message
-        raise PlaybackError(message, "unavailable")
+        detail = self._unavailability_detail(market, reason_code)
+        cache[track_uri] = detail
+        raise PlaybackError(detail, "unavailable")
 
     def play_track(
         self,

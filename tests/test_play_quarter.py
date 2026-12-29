@@ -150,17 +150,16 @@ class QuarterPlaybackBlockingTests(unittest.TestCase):
         app.track_availability = {}
         app.session = SimpleNamespace(left=track, right=None)
         app._set_playback_status = Mock()
-        app._show_unavailable_warning = Mock()
         return app
 
-    def test_play_quarter_blocks_unavailable_track_with_warning(self):
+    def test_play_quarter_blocks_unavailable_track_silently(self):
         track = _track("T1")
         app = self._app_with_track(track)
         app.track_availability = {"T1": False}
 
         SortView._play_quarter(app, "left")
 
-        app._show_unavailable_warning.assert_called_once_with(auto_warning=True)
+        app._set_playback_status.assert_not_called()
         app.playback.play.assert_not_called()
         self.assertEqual(app._playback_pending, 0)
 

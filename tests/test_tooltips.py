@@ -389,7 +389,7 @@ class HoverTooltipTests(unittest.TestCase):
             lambda: tr("tooltips.toggle", language["value"]),
         )
         widget.fire("<Enter>")
-        self.assertEqual(bubble.text, "Tooltipy")
+        self.assertEqual(bubble.text, "Podpowiedzi")
         language["value"] = "en"
         manager.refresh_language()
         self.assertFalse(bubble.visible)

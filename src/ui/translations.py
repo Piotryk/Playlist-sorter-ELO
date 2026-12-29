@@ -47,7 +47,7 @@ _TEXTS = {
         "en": "On load, permanently removes tracks no longer on the playlist from the local database (rating and comparison history). Other playlists are not affected.",
         "pl": "Przy wczytywaniu trwale usuwa z lokalnej bazy utwory, których nie ma już na playliście (rating i historia porównań). Nie dotyczy innych playlist.",
     },
-    "tooltips.toggle": {"en": "Tooltips", "pl": "Tooltipy"},
+    "tooltips.toggle": {"en": "Tooltips", "pl": "Podpowiedzi"},
     "search.tooltip": {
         "en": "{next} — next match · {previous} — previous",
         "pl": "{next} — następne trafienie · {previous} — poprzednie",
@@ -167,6 +167,34 @@ _TEXTS = {
     "publish.error.empty": {
         "en": "The Spotify playlist is empty — there is nothing to sort.",
         "pl": "Playlista na Spotify jest pusta — nie ma czego sortować.",
+    },
+    "publish.error.auth": {
+        "en": "Spotify authorization expired or is incomplete. Restart the app and sign in again.",
+        "pl": "Autoryzacja Spotify wygasła lub jest niepełna — uruchom aplikację ponownie.",
+    },
+    "publish.error.scope": {
+        "en": "Missing permission to modify the playlist. Check that SCOPE_MASTER in .env contains playlist-modify-public and playlist-modify-private, remove data/oauth_cache and sign in again.",
+        "pl": "Brak uprawnień do modyfikacji playlisty. Sprawdź, czy SCOPE_MASTER w .env zawiera playlist-modify-public i playlist-modify-private, usuń data/oauth_cache i zaloguj się ponownie.",
+    },
+    "publish.error.forbidden": {
+        "en": "Spotify denied changing the playlist order (no permission to edit this playlist).",
+        "pl": "Spotify odmówiło zmiany kolejności playlisty (brak uprawnień do edycji tej playlisty).",
+    },
+    "publish.error.not_found": {
+        "en": "The playlist was not found on Spotify.",
+        "pl": "Nie znaleziono playlisty na Spotify.",
+    },
+    "publish.error.snapshot": {
+        "en": "The playlist changed during publishing (stale snapshot) — try again.",
+        "pl": "Playlista zmieniła się w trakcie publikacji (nieaktualny snapshot) — spróbuj ponownie.",
+    },
+    "publish.error.rate_limit": {
+        "en": "Spotify is temporarily rate-limiting requests. Wait a moment and try again.",
+        "pl": "Spotify chwilowo ograniczyło liczbę zapytań — odczekaj chwilę i spróbuj ponownie.",
+    },
+    "publish.error.no_detail": {
+        "en": "unknown error",
+        "pl": "nieznany błąd",
     },
     "publish.error.unknown": {
         "en": "Could not publish the playlist order: {detail}",
@@ -314,12 +342,12 @@ _TEXTS = {
         "en": "Import comparison results from your other playlists and recalculate this playlist's ELO",
         "pl": "Importuj wyniki porównań z innych playlist i przelicz ELO tej playlisty",
     },
-    "sort.reset_ratings": {"en": "Reset ratings…", "pl": "Reset ratingów…"},
+    "sort.reset_ratings": {"en": "Reset ratings", "pl": "Reset punktów"},
     "sort.tip_reset_ratings": {
         "en": "Reset all ratings and comparison history for this playlist",
         "pl": "Zresetuj wszystkie ratingi i historię porównań tej playlisty",
     },
-    "sort.reset_marks": {"en": "Reset marks…", "pl": "Reset oznaczeń…"},
+    "sort.reset_marks": {"en": "Reset marks 'for removal'", "pl": "Reset oznaczeń 'Do usunięcia'"},
     "sort.tip_reset_marks": {
         "en": "Clear all removal marks for this playlist (ratings and history stay unchanged)",
         "pl": "Wyczyść wszystkie oznaczenia do usunięcia na tej playliście (ratingi i historia bez zmian)",
@@ -331,12 +359,17 @@ _TEXTS = {
     },
     "ranking.position": {"en": "No.", "pl": "Nr"},
     "ranking.track": {"en": "Track", "pl": "Utwór"},
-    "ranking.elo_games": {"en": "ELO (games)", "pl": "ELO (gry)   "},
+    "ranking.elo_games": {"en": "ELO (games)", "pl": "ELO (gry)"},
     "ranking.empty": {
         "en": "There are no tracks in this playlist.",
         "pl": "Brak utworów na playliście.",
     },
     "track.unknown_artist": {"en": "Unknown artist", "pl": "Nieznany artysta"},
+    "track.untitled": {"en": "Untitled", "pl": "Bez tytułu"},
+    "track.unavailable_title": {
+        "en": "(Unavailable track)",
+        "pl": "(niedostępny utwór)",
+    },
     "cover.local": {"en": "LOCAL FILE", "pl": "PLIK LOKALNY"},
     "cover.missing": {"en": "NO COVER", "pl": "BRAK OKŁADKI"},
     "cover.loading": {"en": "LOADING…", "pl": "ŁADOWANIE..."},
@@ -382,7 +415,7 @@ _TEXTS = {
     "playback.error.device": {"en": "No available Spotify device was found. Open Spotify on a phone or computer and try again.", "pl": "Nie znaleziono aktywnego urządzenia Spotify. Otwórz aplikację Spotify na telefonie lub komputerze i spróbuj ponownie."},
     "playback.error.auth": {"en": "Spotify authorization expired or is incomplete. Restart the app and sign in again.", "pl": "Autoryzacja Spotify wygasła lub jest niepełna — uruchom aplikację ponownie."},
     "playback.error.rate_limit": {"en": "Spotify is temporarily rate-limiting requests. Wait a moment and try again.", "pl": "Spotify chwilowo ograniczyło liczbę zapytań — odczekaj chwilę i spróbuj ponownie."},
-    "playback.error.unavailable": {"en": "This track is not available in your Spotify market{market}.", "pl": "Utwór nie jest dostępny w Twoim rynku Spotify{market}."},
+    "playback.error.unavailable": {"en": "This track is not available in your Spotify market{market}.", "pl": "Utwór nie jest dostępny na Twoim rynku Spotify{market}."},
     "playback.error.restricted": {"en": "Spotify rejected playback because the track or device is restricted.", "pl": "Spotify odrzuciło odtwarzanie (utwór niedostępny lub ograniczenie urządzenia/konta)."},
     "playback.error.forbidden": {"en": "Spotify denied playback. Check your Premium account and track availability.", "pl": "Spotify odmówiło odtwarzania (sprawdź konto Premium i dostępność utworu)."},
     "playback.error.unknown": {"en": "Could not complete the Spotify playback operation.", "pl": "Nie udało się wykonać operacji odtwarzania."},
@@ -598,6 +631,25 @@ def playback_error_text(code: str, detail: str, language: str) -> str:
     if not known and detail:
         return f"{message} {tr('playback.error.details', language, detail=detail)}"
     return message
+
+
+def publish_error_text(code: str, detail: str, language: str) -> str:
+    """Return a localized publication error message for a code and detail."""
+    known_codes = {
+        "empty",
+        "auth",
+        "scope",
+        "forbidden",
+        "not_found",
+        "snapshot",
+        "rate_limit",
+    }
+    if code in known_codes:
+        return tr(f"publish.error.{code}", language)
+    detail = str(detail or "").strip()
+    if not detail:
+        detail = tr("publish.error.no_detail", language)
+    return tr("publish.error.unknown", language, detail=detail)
 
 
 def fetch_error_text(status: int, raw_message: str, language: str) -> str:

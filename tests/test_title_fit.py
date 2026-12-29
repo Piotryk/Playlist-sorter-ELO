@@ -1,7 +1,7 @@
 import tests  # noqa: F401
 import unittest
 
-from ui.sort_view import TITLE_ELLIPSIS, fit_title_lines
+from ui.text_layout import TITLE_ELLIPSIS, fit_title_lines
 
 
 def measure(text):

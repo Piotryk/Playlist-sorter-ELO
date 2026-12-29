@@ -248,7 +248,6 @@ class FocusSamplingTests(unittest.TestCase):
         self.assertGreater(middle_hits["K10"], middle_hits["K20"])
 
     def test_focus_uses_matcher_defaults_patched_at_runtime(self):
-        candidates = make_candidates(20)
         with patch.object(matcher, "FOCUS_BAND_FRACTION", 0.5):
             probabilities = focus_probabilities(20, "top")
         self.assertAlmostEqual(

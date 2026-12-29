@@ -2,144 +2,150 @@
 
 [English version](README.md)
 
-Playlist ELO sorter pomaga posortować playlisty na Spotify po ulubionych utworach, porównując piosenki parami. Wybierasz utwór, który bardziej lubisz, a aplikacja aktualizuje lokalne ratingi ELO. Gdy kolejność topki jest gotowa, możesz zapisać ją z powrotem na Spotify. Postęp jest zapisywany lokalnie, więc możesz zamknąć apliakcję i wrócić do niej później.
+Playlist ELO sorter pomaga uporządkować playlistę Spotify według Twoich preferencji. Porównujesz utwory parami, wybierając ten, który bardziej lubisz. Aplikacja tworzy ranking (ELO - https://en.wikipedia.org/wiki/Elo_rating_system)*, który możesz następnie zapisać na Spotify.
+
+Postęp jest zapisywany lokalnie po każdym porównaniu, więc możesz przerwać pracę i wrócić do niej później.
 
 ## Wymagania
 
-- Windows i Python 3.11 (projekt korzysta z `.venv`).
-- Do odtwarzania potrzebne jest konto Spotify Premium oraz otwarta aplikacja Spotify na telefonie lub komputerze. Porównywanie, ranking, reset i publikacja działają bez Premium; publikacja wymaga konta z uprawnieniami do modyfikowania playlisty.
-- Dostęp do Spotify API [Spotify Developer Dashboard](https://developer.spotify.com/dashboard).
+- Windows i Python 3.11.
+- Dostęp do Spotify API: [Spotify Developer Dashboard](https://developer.spotify.com/dashboard).
+- Konto Spotify Premium oraz uruchomiona aplikacja Spotify na telefonie lub komputerze — tylko jeśli chcesz korzystać z odtwarzania.
 
-## Konfiguracja
+Porównywanie utworów i tworzenie rankingu działają bez Spotify Premium. Do aktualizacji playlisty na Spotify potrzebne jest konto z uprawnieniami do edycji playlist.
 
-1. Skopiuj `.env.example` do `.env` i uzupełnij `SPOTIPY_CLIENT_ID`, `SPOTIPY_CLIENT_SECRET` oraz `SPOTIPY_CLIENT_URL` (Redirect URIs).
-2. `SCOPE_MASTER` w `.env` musi zawierać:
-   `playlist-read-private playlist-read-collaborative playlist-modify-public playlist-modify-private user-read-private user-read-playback-state user-modify-playback-state`.
-3. Po zmianie zakresu uprawnień usuń plik `data/oauth_cache` i zaloguj się ponownie przy następnym starcie (Spotify otworzy przeglądarkę).
+## Pierwsze uruchomienie
 
-Ustawienia, historia porównań, kopie zapasowe i okładki są przechowywane lokalnie w katalogu `data/`. Plik `.env` nie jest częścią repozytorium.
-Jeśli chceszzmienić jakieś paramatry (np. parametry używane do liczenia ELO) to znajdują się wszyskie w `src/defaults.py`
+1. Skopiuj plik `.env.example` i nazwij kopię `.env`.
+2. W pliku `.env` uzupełnij dane Spotify API: `SPOTIPY_CLIENT_ID`, `SPOTIPY_CLIENT_SECRET` oraz `SPOTIPY_CLIENT_URL`.
+3. Zainstaluj zależności i uruchom aplikację:
 
-## Język i kopiowanie tekstu
+   ```powershell
+   python -m pip install -r requirements.txt
+   python main.py
+   ```
 
-- Aplikacja domyślnie uruchamia się po angielsku. Przełącznik **EN | PL** na ekranie wyboru playlisty i w widoku sortowania zmienia język; wybór jest zapamiętywany.
-- Obok przełącznika **EN | PL** w obu widokach znajduje się checkbox **Tooltipy** (domyślnie zaznaczony). Odznaczenie wyłącza wyłącznie dymki pokazywane po najechaniu myszą — klikalne **?** nadal otwierają swoje opisy. Ustawienie jest wspólne dla obu widoków i zapamiętywane między uruchomieniami.
+Przy pierwszym uruchomieniu otworzy się przeglądarka, w której trzeba zalogować się do Spotify i zezwolić aplikacji na dostęp do playlist.
 
-## Logo i link do Spotify
-
-W obu głównych widokach (wybór playlisty i sortowanie) znajduje się białe pełne logo Spotify (wersja monochromatyczna na ciemnym tle) oraz klikalny link **OPEN SPOTIFY** — gdy aplikacja Spotify jest zainstalowana na komputerze — albo **GET SPOTIFY FREE**, gdy jej nie ma. W widoku wyboru playlisty znajduje się w nagłówku tuż obok tekstu **Twoje playlisty**, a w widoku sortowania — w stopce panelu rankingu:
-
-- w widoku sortowania link otwiera bieżącą playlistę w aplikacji Spotify (`spotify:playlist:<id>`), a gdy aplikacji nie ma lub nie da się jej uruchomić — w przeglądarce (`https://open.spotify.com/playlist/<id>`);
-- w widoku wyboru playlisty link otwiera aplikację Spotify, a gdy jej nie ma lub nie da się jej uruchomić — stronę `https://open.spotify.com/`.
-
-Nazwa aplikacji to **Playlist ELO sorter**, a jej własna ikona (wariant z nutą i strzałkami) jest widoczna tylko na pasku tytułu okna i na pasku zadań Windows.
-
-## Jak używać
+## Jak korzystać z aplikacji
 
 ### 1. Wybierz playlistę
 
-Przy pierwszym uruchomieniu Spotify otworzy przeglądarkę w celu autoryzacji.
+Po uruchomieniu zobaczysz swoje playlisty. Kliknij **Wybierz**, aby rozpocząć sortowanie wybranej playlisty. Jeśli lista została zaktualizowana w międzyczasie, użyj przycisku **Odśwież**.
 
-Po starcie zobaczysz listę swoich playlist (prywatnych i współdzielonych). Ostatnio wybrana playlista jest podświetlona. Kliknij **Odśwież**, aby ponownie pobrać listę, albo **Wybierz** na wybranej playliście, aby przejść do sortowania.
+Nad listą znajdują się opcje:
 
-Nad listą, w jednej poziomej linii, znajdują się checkboxy (każdy z klikalnym **?** i krótkim opisem opcji):
+- **Wstępnie posortowana** (domyślnie wyłączona) — jeśli playlista nie ma jeszcze historii porównań, nadaje utworom początkowe oceny (ELO) zgodnie z ich kolejnością na playliście. Jeśli historia porównań już istnieje dla wybranej playlisty, opcja jest ignorowana i używane są zapisane oceny.
+- **Duplikaty na podstawie nazw** (domyślnie włączona) — traktuje utwory o różnych identyfikatorach Spotify, ale tym samym tytule, wykonawcach i czasie trwania jako jeden utwór. Odznaczenie grupuje utwory wyłącznie po ID ze Spotify.
+- **Usuń brakujące utwory z bazy** (domyślnie wyłączona) — trwale usuwa już porównane utwory z lokalnej bazy utwory, których nie ma już na playliście Spotify, razem z ich ocenami i historią porównań. 
 
-- **Wstępnie posortowana** — jeśli playlista nie ma jeszcze historii porównań, zaznaczenie nadaje utworom początkowe ratingi zgodnie z ich kolejnością na playliście. Jeśli playlista ma już historię porównań, ustawienie jest ignorowane i używane są zapisane ratingi. Tryb jest pamiętany dla każdej playlisty; po resecie ratingów zostanie zastosowany ponownie.
-- **Duplikaty na podstawie nazw** (domyślnie zaznaczony) — utwory o różnych identyfikatorach Spotify, ale tym samym tytule, wykonawcach i czasie trwania są traktowane jako jeden utwór (wspólne ELO, dodatkowe wystąpienia trafiają na koniec playlisty podczas aktualizacji). Odznaczenie grupuje utwory wyłącznie po identyfikatorze.
-- **Usuń brakujące utwory z bazy** (domyślnie odznaczony) — przy wczytaniu playlisty trwale usuwa z lokalnej bazy utwory, których nie ma już na playliście Spotify, razem z ich ratingiem i historią porównań. Nie dotyczy innych playlist. Po odznaczeniu brakujące utwory są tylko dezaktywowane, a ich historia zostaje zachowana.
-- Stan tych opcji jest pamiętany tylko do zamknięcia aplikacji (przy automatycznym otwarciu playlisty duplikaty po nazwach są włączone, a usuwanie brakujących wyłączone).
+Zmiany tych opcji obowiązują do zamknięcia aplikacji. Klikalne **?** przy każdej opcji pokazuje krótki opis.
 
-Checkboxy opcji są ułożone w jednej poziomej linii, a po prawej stronie tego wiersza (nad cienkim separatorem i siatką kart) znajduje się pole **Szukaj w playlistach**. Wpisz fragment nazwy playlisty (bez względu na wielkość liter i z polskimi znakami) i naciśnij `Enter`: pierwsza pasująca playlista zostanie lekko podświetlona (jej ramka zaznaczenia pozostaje bez zmian), a lista przewinięta tak, by karta była widoczna (pośrodku, a przy górze/dole — w widocznym obszarze). Kolejny `Enter` przechodzi do następnego trafienia, a po ostatnim wraca do pierwszego. `Shift+Enter` szuka w drugą stronę: bez aktywnego trafienia wybiera ostatnią pasującą playlistę, a kolejne naciśnięcia przechodzą wstecz (po pierwszym wracają do ostatniego). Zmiana tekstu czyści aktywne podświetlenie, a karty nie są ukrywane. `Esc` lub kliknięcie poza polem zdejmuje fokus z pola (pusty tekst odzyskuje placeholder, a wpisany tekst zostaje), `Ctrl+Backspace` usuwa całe słowo na lewo od kursora, a `Ctrl+Delete` całe słowo na prawo (wraz z następującymi spacjami); przy zaznaczeniu skrót usuwa zaznaczenie. Jeśli po naciśnięciu `Enter` nie ma żadnego trafienia, ramka pola zmienia kolor z zielonej na czerwoną i wraca do zielonej po zmianie tekstu, wyczyszczeniu pola lub znalezieniu trafienia. Po najechaniu myszą na pole (gdy nie jest aktywne) pojawia się dymek z podpowiedzią `Enter — następne trafienie · Shift+Enter — poprzednie`; przycisk **Odśwież** nie ma dymka.
+Pole **Szukaj w playlistach** pozwala znaleźć playlistę po fragmencie nazwy (bez względu na wielkość liter i z polskimi znakami). `Enter` przechodzi do następnego trafienia, a `Shift+Enter` do poprzedniego. 
 
 ### 2. Porównuj utwory
 
-Na ekranie sortowania widzisz dwie karty utworów. Wybierz ten, który bardziej lubisz, przyciskiem **Wybieram** albo klawiszem `←` / `→`. Jeśli utwory są równie dobre, kliknij **Remis** albo naciśnij `↓`. Remis zmienia rating mocniej niż zwykłe porównanie (podwójny współczynnik K), a gdy oceny różnią się o co najmniej 2 punkty (licząc z zaokrąglonych wartości widocznych w rankingu), każda strona zmienia się o co najmniej 1 punkt — faworyt traci, a słabszy zyskuje. Remis utworów z równym ratingiem nie zmienia ocen.
+Na ekranie sortowania zobaczysz dwie karty utworów. Wybierz ten, który uważasz za lepszy:
 
-- Po każdym wyborze kolejna para pojawia się automatycznie.
-- **Cofnij** (przycisk na dole kolumny między kartami, pod **Remis**, lub `Ctrl+Z`) cofa ostatnie porównanie bieżącej playlisty: przywraca ELO, liczbę gier, zwycięstwa i porażki oraz pokazuje ponownie poprzednią parę. Działa tylko wtedy, gdy porównanie należy do bieżącej playlisty, zostało wykonane w ciągu ostatnich 10 minut (`UNDO_WINDOW_MINUTES` w `src/defaults.py`) i oba utwory są nadal na playliście (także przez aliasy po relinkowaniu). Można cofać kolejne porównania, dopóki spełniają te warunki. Oznaczenia **Zaznacz do usunięcia** nie są przy tym zmieniane. Po nieudanej próbie pojawia się komunikat, a przycisk i skrót są nieaktywne do następnego głosu. Udane cofnięcie odblokowuje publikację na Spotify; na czas publikacji przycisk **Cofnij** jest nieaktywny. Mini-turniej źle znosi cofanie — licznik gier zmniejsza się o 1, ale kolejne pary mogą się różnić od pierwotnego przebiegu.
-- Na każdej karcie pod czasem trwania widać obecne ELO i liczbę gier w formacie `1500 (5)` — tak samo jak w rankingu.
-- **Dobór par** oferuje: **Mini-turniej (domyślny)** — wybiera mniejsze grupy utworów z najmniejszą liczbą gier i rozgrywa w nich pary według harmonogramu round-robin (metoda kołowa), żeby najpierw pokryć wszystkie unikalne pary; jeśli turniej ma więcej gier niż unikalnych par, gra dalej w tym samym składzie z powtórzeniami; **Nowe utwory** — wybiera jeden utwór z najmniejszą liczbą gier i losowego przeciwnika spośród pozostałych (nowy utwór może być porównywany wielokrotnie, dopóki ma najmniej gier); **Najmniej gier** — wybiera parę o najmniejszej łącznej liczbie gier (utwór z mniejszą liczbą gier zawsze trafia do pary przed dwoma utworami z większą liczbą gier), potem preferuje pary grane rzadziej i najbliższe ratingiem; **Losowy** — wybiera pary przypadkowo; **Zachowaj jedno** — zostawia jeden utwór z poprzedniej pary i dobiera mu kolejnego przeciwnika. Dodatkowo dostępnych jest sześć trybów **Focus**: **Focus top**, **Focus bottom** i **Focus middle** preferują odpowiednio górę, dół lub środek rankingu (domyślnie 1/5 listy odpowiada za 80% ważonych wyborów, każdy utwór ma niezerową szansę). Każdy z nich ma dwa warianty: **oba z rozkładu** (oba utwory pary losowane z rozkładu) oraz **jeden + losowy** (jeden utwór z rozkładu, drugi losowo spośród pozostałych).
-- Pasek postępu pokazuje, ile utworów ma już minimalną liczbę porównań (domyślnie 5) do osiągnięcia sensownych wyników. Po osiągnięciu progu pojawia się status **Gotowe do sortowania** — nadal możesz porównywać dalej, aby doprecyzować wyniki. Procent postępu uwzględnia każdy aktywny utwór do progu (nadwyżka ponad próg nie zwiększa procentu; duplikaty i utwory spoza playlisty nie są liczone). Procent jest zaokrąglany w dół, więc `100%` pojawia się dopiero po osiągnięciu progu przez wszystkie utwory. W wierszu statystyk, obok aktywnych utworów i plików lokalnych, pokazywana jest też liczba utworów nieaktywnych — bez dostępnego odtwarzania (klasyczne pliki lokalne, utwory bez URI oraz niedostępne w Twoim rynku Spotify).
-- Po lewej stronie znajduje się panel **Ranking ELO** z aktualną kolejnością, która zostanie zapisana na Spotify. Panel służy tylko do podglądu. Kolory oznaczają: zielony — zwycięzca ostatniego porównania, czerwony — przegrany, żółty — utwór bez porównań, neutralny — pozostałe.
-- W nagłówku panelu rankingu, obok napisu **Ranking ELO**, znajduje się pole **Szukaj w utworach**. Wpisz fragment wykonawcy lub tytułu (bez względu na wielkość liter i z polskimi znakami; np. `enemy war` pasuje do `Arch Enemy - War Eternal`) i naciśnij `Enter`: pierwsze trafienie zostanie lekko podświetlone, a lista przewinięta tak, by było widoczne (pośrodku, a przy górze/dole — w widocznym obszarze). Kolejny `Enter` przechodzi do następnego trafienia, a po ostatnim wraca do pierwszego. `Shift+Enter` szuka w drugą stronę: bez aktywnego trafienia wybiera ostatnie pasujące trafienie, a kolejne naciśnięcia przechodzą wstecz (po pierwszym wracają do ostatniego). Zmiana tekstu czyści aktywne podświetlenie. Gdy kursor jest w polu wyszukiwania, strzałki `←`/`→`/`↓`/`↑` oraz skróty playbacku służą do edycji tekstu i nie wywołują głosowania, remisu, pauzy ani odtwarzania; `Esc` lub kliknięcie poza polem zdejmuje fokus z pola i przywraca skróty (pusty tekst odzyskuje placeholder, a wpisany tekst zostaje). W polu działają też standardowe skróty: `Ctrl+Backspace` usuwa całe słowo na lewo od kursora, a `Ctrl+Delete` całe słowo na prawo (wraz z następującymi spacjami); gdy fragment tekstu jest zaznaczony, skrót usuwa zaznaczenie. Jeśli po naciśnięciu `Enter` nie ma żadnego trafienia, ramka pola zmienia kolor z zielonej na czerwoną; wraca do zielonej po zmianie tekstu, wyczyszczeniu pola lub znalezieniu trafienia. Po najechaniu myszą na pole (gdy nie jest aktywne) pojawia się dymek z podpowiedzią `Enter — następne trafienie · Shift+Enter — poprzednie`.
-- Panel rankingu dopasowuje szerokość do okna: przy domyślnym rozmiarze pozostaje bez zmian, a gdy zwężasz okno, lista piosenek też się zwęża i wcześniej skraca tytuły, zostawiając więcej miejsca kartom.
-- Okno można zmniejszyć do 1240×680 px; okładka kurczy się razem z oknem, a przyciski odtwarzania i sterowanie pozostają w całości widoczne.
-- W trybie **Wstępnie posortowana** ranking pokazuje też strzałkę zmiany względem pozycji startowej: zielona `↑` — awans, czerwona `↓` — spadek, neutralny `-` — bez zmian.
-- Na każdej karcie możesz zaznaczyć **Zaznacz do usunięcia** (obok checkboxa jest klikalne **?** z opisem). Wybór zapisuje się razem z głosem lub remisem; oznaczony utwór nadal bierze udział w porównaniach, a jego nazwa jest przekreślona w rankingu. Zostanie usunięty z playlisty podczas aktualizacji na Spotify. Oznaczenia możesz wyczyścić przyciskiem **Reset oznaczeń…**.
-- Sesja każdej playlisty jest zapisywana lokalnie i wznawiana po ponownym uruchomieniu. Nowe utwory na playliście dostają rating startowy, a utwory usunięte z playlisty są pomijane (lub trwale usuwane z bazy, gdy zaznaczono **Usuń brakujące utwory z bazy** przy wyborze playlisty).
-- Gdy Spotify podmienia utwór na wersję dostępną w Twoim rynku (relinkowanie), aplikacja rozpoznaje go po oryginalnym ID z playlisty. Dzięki temu historia porównań nie rozdziela się na dwie piosenki, a przycisk odtwarzania uruchamia właściwą pozycję. Przy pierwszej synchronizacji po aktualizacji wcześniej rozdzielone oceny są automatycznie scalane.
+- **Wybieram** lub `←` / `→` — wybór lewego albo prawego utworu.
+- **Remis** lub `↓` — gdy oba utwory podobają Ci się tak samo.
+- **Cofnij** lub `Ctrl` + `Z` — cofnij ostatnie porównanie.
+
+Po każdym wyborze pojawia się kolejna para, a ranking jest aktualizowany na bieżąco.
+
+Remis wpływa na oceny mocniej niż w standarowym systemie ELO, a przy różnicy ocen co najmniej 2 punktów faworyt jest zmiana o co najmniej 1 punkt.
+
+**Cofnij** przywraca poprzednie oceny i parę. Działa do 10 minut od porównania (konfigurowalne w `defaults.py`), dopóki oba utwory są nadal na playliście. Możesz cofać kolejne porównania, dopóki spełniają te warunki. Oznaczenia **Zaznacz do usunięcia** nie są zmieniane przy cofaniu. Po nieudanej próbie przycisk jest nieaktywny aż do następnego głosu. W trybie mini-turniej cofnięcie nie przywraca planu turnieju, więc kolejne pary mogą się różnić.
+
+Na każdej karcie pod nazwą i czasem trwania widać aktualne ELO i liczbę gier, np. `1500 (5)`.
+
+**Dobór par** pozwala wybrać sposób dobierania kolejnych pojedynków:
+
+- **Mini-turniej (domyślny)** — wybiera grupę utworów z najmniejszą liczbą gier i rozgrywa w niej pary wewnątrz grupy. Po zaplanowanej liczbie gier wybiera nowy skład; Stara się nie powtarzać par jeśli to możliwe.
+- **Nowe utwory** — wybiera utwór z najmniejszą liczbą gier i losowego przeciwnika.
+- **Najmniej gier** — najpierw utwory z najmniejszą liczbą gier, potem pary grane rzadziej i o zbliżonym ELO.
+- **Losowy** — wybiera pary losowo.
+- **Zachowaj jedno** — zostawia jeden utwór z poprzedniej pary i dobiera mu losowo kolejnego przeciwnika.
+- **Focus top / bottom / middle** — preferują utwory z góry, dołu lub środka rankingu (domyślnie 1/5 listy odpowiada za 80% ważonych wyborów (konfigurowalne w `defaults.py`), ale każdy utwór ma szansę). Każdy tryb ma dwa warianty: **oba z rozkładu** albo **jeden + losowy**.
+
+Pasek postępu pokazuje, ile utworów osiągnęło minimalną liczbę porównań (domyślnie 10). Po osiągnięciu progu pojawia się status **Gotowe do sortowania** — nadal możesz porównywać dalej, aby doprecyzować wyniki. Procent rośnie tylko do osiągnięcia progu przez każdy utwór.
+
+Panel **Ranking ELO** po lewej pokazuje aktualną kolejność, która zostanie zapisana na Spotify. Kolory oznaczają: zielony — zwycięzca ostatniego porównania, czerwony — przegrany, żółty — utwór bez porównań, neutralny — pozostałe. W trybie **Wstępnie posortowana** w rankingu widać też zmianę pozycji względem początku: `+N` (awans, zielony), `-N` (spadek, czerwony), `0` (bez zmian).
+
+W nagłówku panelu rankingu znajduje się pole **Szukaj w utworach**. Wpisz fragment wykonawcy lub tytułu (bez względu na wielkość liter i z polskimi znakami) i naciśnij `Enter`, aby przejść do następnego trafienia; `Shift+Enter` przechodzi do poprzedniego. Zmiana tekstu czyści podświetlenie, a brak trafień zaznacza czerwona ramka pola. Gdy kursor jest w polu wyszukiwania, strzałki i inne skróty służą do edycji tekstu i nie wywołują głosowania, remisu ani odtwarzania.
+
+Na każdej karcie możesz zaznaczyć **Zaznacz do usunięcia**. Wybór zapisuje się razem z głosem lub remisem; oznaczony utwór nadal bierze udział w porównaniach, a jego nazwa jest przekreślona w rankingu. Zostanie usunięty z playlisty podczas aktualizacji na Spotify. Oznaczenia możesz wyczyścić przyciskiem **Reset oznaczeń 'do usunięcia'**.
 
 ### 3. Odtwarzanie (opcjonalnie)
 
-Na każdej karcie, przy dolnej krawędzi, są przyciski **▶ Od 0:00**, **▶ Od 1:00** i **▶ Od ¼**. Skróty klawiszowe i krótki opis działania pokazują się w dymkach po najechaniu myszą na aktywny przycisk (np. `Alt` + `←`/`→` dla **Od ¼**); same etykiety przycisków nie zawierają skrótów. W nagłówku znajdziesz wspólną **⏸ Pauza** (z dymkiem `↑`), checkbox **Auto-pauza** z **?** i status odtwarzania.
+Na każdej karcie znajdziesz przyciski odtwarzania, a w nagłówku wspólną **Pauzę**, opcję **Auto-pauza** i status odtwarzania:
 
-- Spotify musi być otwarty na aktywnym urządzeniu (telefonie lub komputerze). Aplikacja sama wybiera urządzenie i zapamiętuje ostatnie.
-- **Auto-pauza** (domyślnie włączona) zatrzymuje muzykę po głosie lub remisie. Po odznaczeniu odtwarzanie trwa dalej.
-- **▶ Od ¼** zaczyna odtwarzanie od 27% długości utworu (wartość `PLAY_QUARTER_START_PERCENT` w `src/defaults.py`) i działa także dla utworów krótszych niż 75 sekund; gdy długość utworu jest nieznana, odtwarza od początku.
-- Utwory krótsze niż 75 sekund nie mają aktywnego przycisku **Od 1:00**.
-- Klasyczne pliki lokalne nie mogą być odtwarzane przez Spotify — ich przyciski odtwarzania są nieaktywne. Współczesne pozycje „Local Files” Spotify działają jak zwykłe utwory.
-- Błędy odtwarzania (brak Premium, brak aktywnego urządzenia, zamknięta aplikacja Spotify itp.) pojawiają się jako czytelny komunikat w nagłówku i nie blokują porównywania.
-- Utwory niedostępne w Twoim rynku Spotify mają nieaktywne przyciski odtwarzania, a na karcie i w nagłówku pojawia się komunikat. Takie utwory nadal możesz porównywać i zapisywać na playliście. Nie dotyczy to odcinków ani plików lokalnych.
+- **▶ Od 0:00** — rozpocznij odtwarzanie od początku utworu.
+- **▶ Od 1:00** — rozpocznij odtwarzanie od pierwszej minuty (nieaktywny dla utworów krótszych niż 75 sekund).
+- **▶ Od ¼** — rozpocznij odtwarzanie od około jednej czwartej długości utworu.
+- **Auto-pauza** (domyślnie włączona) — zatrzymuje muzykę po głosie lub remisie.
+- **Pauza** lub `↑` — ręczne zatrzymanie odtwarzania.
+
+Spotify musi być otwarty na aktywnym urządzeniu (telefonie lub komputerze); aplikacja sama je wybierze i zapamięta ostatnie. Odtwarzanie wymaga konta Spotify Premium.
+
+Klasyczne pliki lokalne oraz utwory niedostępne na Twoim rynku Spotify nie mogą być odtwarzane przez Spotify, a przyciski odtwarzania są nieaktywne.
+
+Utwory niedostępne na Twoim rynku Spotify mają nieaktywne przyciski odtwarzania i komunikat na karcie. Nadal możesz je porównywać i zapisywać na playliście. Błędy odtwarzania nie blokują porównywania.
 
 ### 4. Zaktualizuj playlistę na Spotify
 
-Przycisk **Aktualizuj na Spotify** po osiągnięciu progu jest wyróżniony kolorem, ale możesz go użyć w dowolnym momencie.
+Gdy uznasz, że ranking jest gotowy, kliknij **Aktualizuj na Spotify**. Przycisk jest wyróżniony po osiągnięciu progu (konfigurowalny w `defaults.py`), ale możesz go użyć w dowolnym momencie.
 
-- Porządkuje pozycje utworów na Spotify według panelu rankingu oraz usuwa ze Spotify wszystkie wystąpienia utworów oznaczonych do usunięcia. Duplikaty piosenek zostaną umieszczone na końcu playlisty (również duplikaty rozpoznane po nazwie, gdy opcja **Duplikaty na podstawie nazw** jest włączona). 
-- Zmiany dotyczą tylko obecnie wybranej playlisty.
-- Oznaczone pliki lokalne i inne pozycje, których nie można usunąć, pozostają na playliście i nadal są oznaczone. Ze względu na ograniczenia API muszą one zostać usunięte z playlisty ręcznie.
-- Przed zapisem aplikacja odświeża playlistę i uwzględnia ewentualne zmiany: nowe utwory dostają rating startowy, a usunięte znikają (z opcją **Usuń brakujące utwory z bazy** również trwale z lokalnej bazy).
-- W trybie **Wstępnie posortowana** publikacja zmienia kolejność na Spotify, ale strzałki w rankingu nadal pokazują zmianę względem pierwotnej pozycji startowej. 
-- Po udanej publikacji przycisk pozostaje nieaktywny do następnego porównania; po błędzie możesz od razu spróbować ponownie. Na czas publikacji głosowanie, odtwarzanie i zamykanie okna są zablokowane.
+- Aplikacja ustawia kolejność utworów zgodnie z rankingiem i usuwa wszystkie wystąpienia utworów oznaczonych do usunięcia. Duplikaty utworów trafiają na koniec playlisty.
+- Oznaczone pliki lokalne i inne pozycje, których nie da się usunąć przez Spotify, pozostają na playliście i nadal są oznaczone — trzeba je usunąć ręcznie.
+- Przed zapisem aplikacja odświeża playlistę i uwzględnia zmiany: nowe utwory dostają ocenę startową, a usunięte znikają (przy włączonej opcji **Usuń brakujące utwory z bazy** także trwale z lokalnej bazy).
+- W trybie **Wstępnie posortowana** publikacja zmienia kolejność na Spotify, ale wskaźniki `+N`/`-N`/`0` nadal odnoszą się do pierwotnej pozycji startowej.
+- Zmiany dotyczą tylko bieżącej playlisty.
+- Po udanej publikacji przycisk jest nieaktywny do następnego porównania; po błędzie możesz od razu spróbować ponownie. Na czas aktualizacji głosowanie, odtwarzanie i zamykanie okna są zablokowane.
 
 ### 5. Reset ratingów i oznaczeń
 
-Przycisk **Reset ratingów…** znajduje się po prawej stronie wiersza akcji. Przydaje się, gdy zmienił się użytkownik albo cała playlista została wymieniona.
+- **Reset ocen** — zaczyna ranking od nowa: czyści historię porównań i przywraca utworom stan startowy (domyślny albo wg kolejności playlisty w trybie **Wstępnie posortowana**). Przed resetem powstaje kopia zapasowa w `data/backups/`. Reset nie zmienia playlisty na Spotify ani innych playlist.
+- **Reset oznaczeń 'do usunięcia'** — czyści tylko oznaczenia **Zaznacz do usunięcia** na bieżącej playliście. Oceny i historia porównań zostają bez zmian.
 
-- Przed resetem automatycznie powstaje kopia zapasowa danych w `data/backups/`.
-- Reset przywraca aktywnym utworom stan startowy, czyści historię porównań i ustawia postęp na 0%. W trybie **Wstępnie posortowana** wszystkie strzałki w rankingu stają się neutralne.
-- Reset nie zmienia playlisty na Spotify ani innych playlist. Jeśli **Auto-pauza** jest włączona, zatrzymuje też muzykę.
-
-Przycisk **Reset oznaczeń…** czyści wyłącznie oznaczenia do usunięcia na bieżącej playliście. Ratingi i historia porównań pozostają bez zmian.
+Jeśli **Auto-pauza** jest włączona, reset ratingów zatrzymuje też odtwarzanie.
 
 ### 6. Import porównań z innych playlist
 
-Przycisk **Importuj porównania z innych playlist** w nagłówku widoku sortowania przenosi wyniki porównań zapisane przy innych playlistach do aktualnie otwartej playlisty.
+Przycisk **Importuj porównania z innych playlist** przenosi wyniki porównań zapisane przy innych playlistach do aktualnie otwartej playlisty.
 
-- Aplikacja przegląda porównania z pozostałych playlist (w kolejności chronologicznej) i kopiuje tylko te, których oba utwory znajdują się na bieżącej playliście.
-- Utwory są dopasowywane po identyfikatorze Spotify, zapisanych aliasach (m.in. po relinkowaniu) oraz — gdy przy wyborze playlisty zaznaczono **Duplikaty na podstawie nazw** — po identycznym tytule, wykonawcach i czasie trwania. Porównania, których nie da się dopasować do dwóch różnych utworów bieżącej playlisty, są pomijane.
-- Wynik każdego porównania (zwycięzca lub remis) zostaje zachowany, a ratingi ELO bieżącej playlisty są przeliczane od jej obecnych wartości na podstawie zaimportowanych wyników. Statystyki gier, zwycięstw i porażek również się aktualizują.
-- Ponowne kliknięcie nie dubluje porównań, które już wcześniej zaimportowano z tego samego źródła.
-- Zmiany dotyczą wyłącznie bieżącej playlisty w lokalnej bazie — inne playlisty i kolejność na Spotify pozostają bez zmian. Przed importem, jeśli są nowe porównania, tworzona jest kopia bazy w `data/backups/`.
-- Przycisk jest niedostępny na czas publikacji. Wynik importu lub błąd pojawia się jako komunikat w obszarze statusu pod kontrolkami.
+- Kopiowane są tylko porównania, których oba utwory są na bieżącej playliście. Utwory są dopasowywane po identyfikatorze Spotify, aliasach i — gdy włączono **Duplikaty na podstawie nazw** — po tytule, wykonawcach i czasie trwania.
+- Wynik porównania (zwycięzca lub remis) zostaje zachowany, a oceny ELO bieżącej playlisty są przeliczane od jej obecnych wartości.
+- Ponowne kliknięcie nie dubluje już zaimportowanych porównań. Zmiany dotyczą wyłącznie bieżącej playlisty w lokalnej bazie; kolejność na Spotify się nie zmienia. Przed importem nowych porównań powstaje kopia zapasowa.
+- Przycisk jest niedostępny na czas publikacji.
 
-### 7. Nagłówek, automatyczne otwieranie playlisty i inne ustawienia
+### 7. Ustawienia i pomoc
 
-- Nagłówek widoku sortowania jest podzielony na dwie kolumny w tych samych miejscach co ranking i karty porównania. Nad rankingiem po lewej znajdują się nazwa playlisty oraz wiersz z jej ID i licznikami. Nad kartami po prawej, w górnym wierszu, są przyciski **Powrót do wyboru playlist**, checkbox **Otwieraj na tej playliście** (z **?**) oraz **Importuj porównania z innych playlist**, a przełącznik języka **EN | PL** i checkbox **Tooltipy** są zawsze po prawej stronie. W kolejnym wierszu po lewej znajduje się **Dobór par** (z **?**), a po prawej **Pauza** z checkboxem **Auto-pauza** (z **?**) bezpośrednio na lewo od niej. Pod nagłówkiem przebiega poziomy separator.
-- **Otwieraj na tej playliście** (checkbox w nagłówku widoku sortowania): przy następnym starcie aplikacja od razu otworzy tę playlistę i pominie listę playlist. Ustawienie jest zapamiętywane.
-- **Powrót do wyboru playlist** wraca do listy playlist i wyłącza **Otwieraj na tej playliście** (przy następnym starcie aplikacja znów pokaże listę playlist). Używa cache, jeśli była już wczytana w danej sesji. W przeciwnym razie lista zostanie pobrana aktualna ze Spotify.
-- **Auto-pauza** jest zapamiętywana lokalnie.
+- **Otwieraj na tej playliście** — przy następnym uruchomieniu aplikacja od razu otworzy tę playlistę, pomijając listę playlist. **Powrót do wyboru playlist** wraca do listy i wyłącza tę opcję.
+- **EN | PL** — zmienia język interfejsu. Domyślnie aplikacja uruchamia się po angielsku.
+- **Podpowiedzi** — włącza lub wyłącza dymki podpowiedzi pokazywane po najechaniu myszą na przyciski.
+- Klikalne **?** przy opcjach i przyciskach otwiera przypięty opis.
 
-### Pomoc w aplikacji: „?” i tooltipy
+## Skróty klawiszowe
 
-- Po najechaniu myszą na aktywny przycisk lub pole pojawia się po chwili dymek z krótkim opisem działania i (dla skrótów klawiszowych) przypisanym skrótem. Nieaktywne przyciski (np. zablokowane na czas publikacji, bez odtwarzacza albo przy za krótkim utworze) nie pokazują dymka; jeśli przycisk straci aktywność, gdy dymek jest widoczny, dymek znika.
-- Przycisk **Aktualizuj na Spotify**, **Importuj porównania z innych playlist**, **Reset ratingów…** i **Reset oznaczeń…** mają dymki z samym opisem akcji (bez skrótu).
-- Klikalne **?** przy checkboxach i opcjach otwiera przypięty dymek z dłuższym opisem. Jest otwarty tylko jeden taki dymek naraz; zamyka go ponowne kliknięcie **?**, kliknięcie w dowolnym innym miejscu lub `Esc`. Kliknięcie **?** nie zmienia wartości checkboxa.
-- Dymek pola wyszukiwania (playlist lub rankingu) pojawia się tylko wtedy, gdy pole nie ma fokusu, i pokazuje wyłącznie `Enter` oraz `Shift+Enter`; `Esc`, `Ctrl+Backspace` i `Ctrl+Delete` działają standardowo i nie są wypisywane w dymku.
-- Checkbox **Tooltipy** obok **EN | PL** wyłącza tylko dymki po najechaniu myszą — klikalne **?** działają nadal, a widoczny dymek hover znika od razu. Ustawienie jest wspólne dla obu widoków i zapamiętywane.
+Wszyskie skróty są konfigurowalne w `ui/shortcuts.py`
 
-### Skróty klawiszowe
-
-| Klawisz | Działanie |
+| Skrót | Działanie |
 |---|---|
-| `←` / `→` | wybór lewego / prawego utworu |
-| `↓` | remis bieżącej pary |
-| `↑` | pauza odtwarzania |
-| `Ctrl` + `Z` | cofnij ostatnie porównanie (jeśli spełnia warunki cofnięcia) |
-| `Shift` + `←` / `→` | odtwórz lewy / prawy utwór od 0:00 |
-| `Ctrl` + `←` / `→` | odtwórz lewy / prawy utwór od 1:00 |
-| `Alt` + `←` / `→` | odtwórz lewy / prawy utwór od ¼ długości |
-| `Enter` | w polu wyszukiwania: następne trafienie |
-| `Shift` + `Enter` | w polu wyszukiwania: poprzednie trafienie (od ostatniego, wstecz z zawijaniem) |
-| `Esc` | zamyka przypięty dymek **?** lub zdejmuje fokus z pola wyszukiwania |
-| `Ctrl` + `Backspace` / `Delete` | w polu wyszukiwania: usuń słowo na lewo / na prawo |
+| `←` / `→` | Wybierz lewy / prawy utwór |
+| `↓` | Remis |
+| `↑` | Pauza odtwarzania |
+| `Ctrl` + `Z` | Cofnij ostatnie porównanie |
+| `Shift` + `←` / `→` | Odtwórz lewy / prawy utwór od 0:00 |
+| `Ctrl` + `←` / `→` | Odtwórz lewy / prawy utwór od 1:00 |
+| `Alt` + `←` / `→` | Odtwórz lewy / prawy utwór od ¼ długości |
+| `Enter` | W polu wyszukiwania: następne trafienie |
+| `Shift` + `Enter` | W polu wyszukiwania: poprzednie trafienie |
+| `Esc` | Zamknij przypięty opis **?** lub zdejmij fokus z pola wyszukiwania |
+| `Ctrl` + `Backspace` / `Delete` | W polu wyszukiwania: usuń słowo na lewo / na prawo |
+
+Gdy kursor jest w polu wyszukiwania, klawisze służą do edycji tekstu, a nie do głosowania ani odtwarzania.
+
+## Dane i postęp
+
+Ustawienia, historia porównań, kopie zapasowe i okładki są przechowywane w lokalnej bazie danych w katalogu `data/`. Dzięki temu możesz zamknąć aplikację i kontynuować sortowanie później.

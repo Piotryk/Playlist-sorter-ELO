@@ -26,6 +26,8 @@ class PlaylistItem:
     # Alternative track keys (e.g. an ID of a version replaced by
     # Spotify relinking); transient, used to merge history.
     alias_track_keys: Tuple[str, ...] = ()
+    # Explicit first artist from the Spotify API (not split on commas).
+    primary_artist: str = ""
 
 
 @dataclass(frozen=True)
@@ -66,6 +68,8 @@ class Rating:
     losses: int
     active: bool = True
     marked_for_removal: bool = False
+    # Explicit first artist; an empty value falls back to the legacy split.
+    primary_artist: str = ""
 
 
 @dataclass(frozen=True)
@@ -91,6 +95,12 @@ class ComparisonImportResult:
     imported_sources: int = 0
     backup_path: Optional[Path] = None
 
+
+# Legacy localized placeholders, kept only so old database rows are still recognized.
+LEGACY_UNKNOWN_ARTIST = "Nieznany artysta"
+LEGACY_PLACEHOLDER_TITLES = ("(bez tytułu)", "(niedostępny utwór)")
+# Track key prefix of placeholder items that have no Spotify metadata.
+UNAVAILABLE_TRACK_KEY_PREFIX = "unavailable:"
 
 UNDO_OK = "ok"
 UNDO_NO_COMPARISON = "no_comparison"

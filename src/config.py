@@ -19,10 +19,6 @@ from defaults import (
 )
 from elo import EloConfig
 
-# Former fixed playlist choice; since F11 the user selects a playlist in the app
-# (stored in SQLite settings: last_playlist_id / auto_open_playlist_id).
-PLAYLIST_ID = "7tf81h3cB1RYQAiRErIxX4"
-
 BASE_DIR = Path(__file__).resolve().parents[1]
 load_dotenv(BASE_DIR / ".env")
 

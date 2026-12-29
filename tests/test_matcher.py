@@ -81,7 +81,7 @@ class MatcherTest(unittest.TestCase):
         def fixed_pair(candidates, **_kwargs):
             return (candidates[1].track_key, candidates[0].track_key)
 
-        method = MatchmakingMethod("test", "Testowa", fixed_pair)
+        method = MatchmakingMethod("test", fixed_pair)
         with patch.dict(MATCHMAKING_METHODS, {"test": method}):
             pair = choose_pair(candidates, method_key="test")
 

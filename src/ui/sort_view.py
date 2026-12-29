@@ -6,7 +6,6 @@ import threading
 import time
 import tkinter as tk
 import tkinter.font as tkfont
-import unicodedata
 from pathlib import Path
 from tkinter import ttk
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
@@ -15,16 +14,23 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageTk
 
 from covers import CoverCache
 from defaults import (
+    MIN_TRACK_DURATION_FOR_MINUTE_SEEK_MS,
+    PLAY_FROM_MINUTE_MS,
+    PLAY_FROM_START_MS,
     PLAY_QUARTER_START_PERCENT,
     SEED_MIN_RATING,
     TITLE_SANITIZE_DASHES,
     TITLE_SANITIZE_WORDS,
     UNDO_WINDOW_MINUTES,
+    VOTE_DEBOUNCE_SECONDS,
 )
 from elo import round_rating
 from local_files import is_local_file_track
 from matcher import get_matchmaking_method, get_matchmaking_methods
 from models import (
+    LEGACY_PLACEHOLDER_TITLES,
+    LEGACY_UNKNOWN_ARTIST,
+    UNAVAILABLE_TRACK_KEY_PREFIX,
     UNDO_IMPORTED,
     UNDO_NO_COMPARISON,
     UNDO_OK,
@@ -48,45 +54,51 @@ from ui.shortcuts import (
     SORT_SHORTCUTS,
     shortcut_display,
 )
+from ui.text_layout import (
+    TITLE_ELLIPSIS,
+    TITLE_MAX_LINES,
+    fit_title_lines,
+    normalize_search_text,
+    search_word_left_boundary,
+    search_word_right_boundary,
+)
+from ui.theme import (
+    ACCENT,
+    ACCENT_ACTIVE,
+    ACCENT_PRESSED,
+    BASE_BG,
+    CARD_BG,
+    CARD_BORDER,
+    FONT_ARTIST,
+    FONT_CARD_ELO,
+    FONT_META,
+    FONT_RANKING,
+    FONT_RANKING_CHANGE,
+    FONT_RANKING_ELO,
+    FONT_SMALL,
+    FONT_STATUS,
+    FONT_SUBTITLE,
+    FONT_TITLE,
+    FONT_TRACK,
+    FONT_VS,
+    LOSS,
+    MUTED,
+    PANEL_BG,
+    TEXT,
+    WARN,
+)
 from ui.tooltip import TooltipManager, TooltipToggle, make_help_button
 from ui.translations import (
     matchmaking_label,
     normalize_language,
     playback_error_text,
+    publish_error_text,
     tr,
 )
 
-BASE_BG = "#121212"
-PANEL_BG = "#181818"
-CARD_BG = "#1f1f1f"
-CARD_BORDER = "#2c2c2c"
-TEXT = "#f5f5f5"
-MUTED = "#a7a7a7"
-ACCENT = "#1DB954"
-ACCENT_ACTIVE = "#1ed760"
-ACCENT_PRESSED = "#169c46"
-WARN = "#f0b232"
-LOSS = "#f15e6c"
-
-FONT_TITLE = ("Segoe UI", 20, "bold")
-FONT_SUBTITLE = ("Segoe UI", 10)
-FONT_TRACK = ("Segoe UI", 17, "bold")
-FONT_ARTIST = ("Segoe UI", 12)
-FONT_META = ("Segoe UI", 9)
-FONT_CARD_ELO = ("Segoe UI", 9, "bold")
-FONT_STATUS = ("Segoe UI", 11, "bold")
-FONT_SMALL = ("Segoe UI", 10)
-FONT_VS = ("Segoe UI", 18, "bold")
-FONT_RANKING = ("Segoe UI", 10)
-FONT_RANKING_ELO = ("Segoe UI", 10, "bold")
 # F15: position change arrow (commented out after U16):
 # FONT_RANKING_ARROW = ("Segoe UI", 9, "bold")
-# U16: position change amount (+N/-N/0).
-FONT_RANKING_CHANGE = ("Segoe UI", 9, "bold")
-
 TITLE_WRAP_PX = 320
-TITLE_MAX_LINES = 2
-TITLE_ELLIPSIS = "[...]"
 # Two title lines must fit in the card together with the playback buttons.
 DEFAULT_WINDOW_HEIGHT = 880
 # Minimum fits the card with MIN_CARD_COVER_SIZE cover and the whole playback row.
@@ -118,13 +130,6 @@ RANKING_POSITION_GAP = 6
 RANKING_POSITION_RIGHT_X = RANKING_PADDING_X + RANKING_POSITION_COLUMN_WIDTH
 RANKING_DEFAULT_COVER_X = RANKING_POSITION_RIGHT_X + RANKING_POSITION_GAP
 RANKING_TEXT_X = RANKING_DEFAULT_COVER_X + RANKING_COVER_SIZE + RANKING_COVER_GAP
-RANKING_TEXT_MAX_WIDTH = (
-    RANKING_CANVAS_WIDTH
-    - RANKING_TEXT_X
-    - RANKING_ELO_WIDTH
-    - RANKING_ELO_GAP
-    - RANKING_PADDING_X
-)
 # F15: position change arrow (commented out after U16 so it is easy to restore):
 # RANKING_ARROW_WIDTH = 12
 # RANKING_ARROW_GAP = 6
@@ -148,13 +153,6 @@ RANKING_PRESORTED_COVER_X = (
 )
 RANKING_PRESORTED_TEXT_X = (
     RANKING_PRESORTED_COVER_X + RANKING_COVER_SIZE + RANKING_COVER_GAP
-)
-RANKING_PRESORTED_TEXT_MAX_WIDTH = (
-    RANKING_CANVAS_WIDTH
-    - RANKING_PRESORTED_TEXT_X
-    - RANKING_ELO_WIDTH
-    - RANKING_ELO_GAP
-    - RANKING_PADDING_X
 )
 # F15: previous arrow markers (commented out after U16):
 # POSITION_ARROW_UP = "↑"
@@ -290,12 +288,26 @@ def format_reset_success(
     )
 
 
-def first_artist(artists, language: str = "pl") -> str:
-    """First artist from the 'A, B, C' field (presentation only, database unchanged)."""
+def first_artist(artists, language: str = "pl", primary_artist: str = "") -> str:
+    """First artist for presentation; explicit primary_artist wins over the legacy split."""
+    primary = " ".join(str(primary_artist or "").split())
+    if primary and primary != LEGACY_UNKNOWN_ARTIST:
+        return primary
     text = " ".join(str(artists or "").split())
-    if not text:
+    if not text or text == LEGACY_UNKNOWN_ARTIST:
         return tr("track.unknown_artist", language)
     return text.split(", ", 1)[0].strip() or tr("track.unknown_artist", language)
+
+
+def can_seek_from_minute(track) -> bool:
+    """True when a track is long enough to start playback at 1:00.
+
+    An unknown length (`duration_ms <= 0`) is allowed, matching the UI button state.
+    """
+    if track is None:
+        return False
+    duration_ms = int(getattr(track, "duration_ms", 0) or 0)
+    return duration_ms <= 0 or duration_ms >= MIN_TRACK_DURATION_FOR_MINUTE_SEEK_MS
 
 
 _TITLE_PAREN_RE = re.compile(r"\(([^()]*)\)")
@@ -346,47 +358,51 @@ def sanitize_title(title) -> str:
     return text or original
 
 
+def raw_track_title(track) -> str:
+    """Sanitized track title; legacy localized placeholders count as missing."""
+    title = sanitize_title(getattr(track, "name", "") or "")
+    if title.strip() in LEGACY_PLACEHOLDER_TITLES:
+        return ""
+    return title
+
+
+def track_display_title(track, language: str = "pl") -> str:
+    """Localized title for presentation, including missing/unavailable fallbacks."""
+    title = raw_track_title(track)
+    if title.strip():
+        return title
+    track_key = str(getattr(track, "track_key", "") or "")
+    if track_key.startswith(UNAVAILABLE_TRACK_KEY_PREFIX):
+        return tr("track.unavailable_title", language)
+    return tr("track.untitled", language)
+
+
 def format_ranking_label(track, language: str = "pl") -> str:
     """Ranking row: 'Artist - Title' with safe fallbacks."""
-    artist = first_artist(track.artists, language)
-    title = sanitize_title(track.name) or "—"
+    artist = first_artist(
+        track.artists, language, getattr(track, "primary_artist", "")
+    )
+    title = track_display_title(track, language)
     return f"{artist} - {title}"
 
 
-def normalize_search_text(text) -> str:
-    """Normalize text for searching (NFC, case-insensitive, whitespace collapsed)."""
-    clean = " ".join(str(text or "").split())
-    return unicodedata.normalize("NFC", clean).casefold()
-
-
 def ranking_search_text(track, language: str = "pl") -> str:
-    """F23: text searched for a track: 'Artist Title' without a dash."""
-    artist = first_artist(track.artists, language)
-    title = sanitize_title(track.name)
-    return normalize_search_text(f"{artist} {title}")
-
-
-def search_word_left_boundary(text: str, cursor: int) -> int:
-    """Start of the word to the left of the cursor (skipping spaces before the cursor)."""
-    index = max(0, min(int(cursor), len(text)))
-    while index > 0 and text[index - 1].isspace():
-        index -= 1
-    while index > 0 and not text[index - 1].isspace():
-        index -= 1
-    return index
-
-
-def search_word_right_boundary(text: str, cursor: int) -> int:
-    """End of the word to the right of the cursor plus following spaces."""
-    index = max(0, min(int(cursor), len(text)))
-    length = len(text)
-    while index < length and text[index].isspace():
-        index += 1
-    while index < length and not text[index].isspace():
-        index += 1
-    while index < length and text[index].isspace():
-        index += 1
-    return index
+    """F23/R6: searched text: all artists (plus primary_artist) and visible title."""
+    full_artists = " ".join(str(getattr(track, "artists", "") or "").split())
+    primary = " ".join(str(getattr(track, "primary_artist", "") or "").split())
+    parts = []
+    if full_artists:
+        parts.append(full_artists)
+    if primary and normalize_search_text(primary) not in normalize_search_text(
+        full_artists
+    ):
+        parts.insert(0, primary)
+    if not parts:
+        parts.append(first_artist(track.artists, language, primary))
+    title = raw_track_title(track)
+    if title:
+        parts.append(title)
+    return normalize_search_text(" ".join(parts))
 
 
 def format_ranking_elo(track) -> str:
@@ -395,9 +411,9 @@ def format_ranking_elo(track) -> str:
     return f"{elo} {games}"
 
 
-def format_ranking_copy_text(track, language: str = "pl") -> str:
+def format_ranking_copy_row(label: str, elo_text: str, games_text: str) -> str:
     """Complete visible ranking row in a tab-separated clipboard format."""
-    return f"{format_ranking_label(track, language)}\t{format_ranking_elo(track)}"
+    return f"{label}\t{elo_text} {games_text}"
 
 
 def selected_ranking_text(rows: List[dict], start, end) -> str:
@@ -520,92 +536,6 @@ def ranking_elo_color(
     if int(track.games) == 0 and abs(float(track.rating) - float(initial_rating)) < 1e-9:
         return WARN
     return TEXT
-
-
-def _line_with_ellipsis(line: str, ellipsis: str, max_width: int, measure) -> str:
-    """Shorten `line` so that after adding ` [...]` it fits in `max_width`."""
-    suffix = f" {ellipsis}" if line else ellipsis
-    if measure(line + suffix) <= max_width:
-        return line + suffix
-
-    words = line.split(" ") if line else []
-    while words and measure(" ".join(words) + suffix) > max_width:
-        words.pop()
-    if words:
-        return " ".join(words) + suffix
-
-    base = line
-    while base and measure(base + suffix) > max_width:
-        base = base[:-1]
-    base = base.rstrip()
-    return f"{base}{suffix}" if base else ellipsis
-
-
-def fit_title_lines(
-    text: str,
-    max_width: int,
-    measure,
-    max_lines: int = TITLE_MAX_LINES,
-    ellipsis: str = TITLE_ELLIPSIS,
-) -> str:
-    """Wrap a title into at most `max_lines` lines; overflow ends with `[...]`.
-
-    Every returned line (except in an extremely narrow container) has width
-    <= `max_width` according to `measure`. Returns lines separated by a newline.
-    """
-    clean = " ".join(str(text or "").split())
-    if not clean:
-        return ""
-    if max_lines <= 0:
-        return ""
-    if measure(clean) <= max_width:
-        return clean
-
-    words = clean.split(" ")
-    lines = []
-    current = ""
-    truncated = False
-    index = 0
-    while index < len(words):
-        word = words[index]
-        candidate = word if not current else f"{current} {word}"
-        if measure(candidate) <= max_width:
-            current = candidate
-            index += 1
-            continue
-        if current:
-            lines.append(current)
-            current = ""
-            if len(lines) >= max_lines:
-                truncated = True
-                break
-            continue
-
-        # A single word wider than the line — split it into chunks.
-        cut = len(word)
-        while cut > 1 and measure(word[:cut]) > max_width:
-            cut -= 1
-        prefix, rest = word[:cut], word[cut:]
-        if not rest:
-            current = prefix
-            index += 1
-            continue
-        lines.append(prefix)
-        if len(lines) >= max_lines:
-            truncated = True
-            break
-        words[index] = rest
-
-    if not truncated:
-        if current:
-            lines.append(current)
-        return "\n".join(lines[:max_lines])
-
-    # After truncation `lines` has `max_lines` full lines — the last gets `[...]`.
-    last = lines[-1] if lines else ""
-    kept = lines[:-1] if lines else []
-    kept.append(_line_with_ellipsis(last, ellipsis, max_width, measure))
-    return "\n".join(kept[:max_lines])
 
 
 class FixedLinesLabel:
@@ -752,6 +682,10 @@ class SortView:
         self._poll_job: Optional[str] = None
         self._cover_resize_job: Optional[str] = None
         self._last_vote_ts = 0.0
+        # Unsaved removal checkbox changes keyed by logical track_key.
+        self._pending_removal_marks: Dict[str, bool] = {}
+        self._card_track_keys: Dict[str, Optional[str]] = {"left": None, "right": None}
+        self._rendering_removal_cards = False
         self._ranking_canvas_width = RANKING_CANVAS_WIDTH
         self._pending_ranking_width = RANKING_CANVAS_WIDTH
         self._ranking_resize_job: Optional[str] = None
@@ -769,7 +703,6 @@ class SortView:
         self._ranking_selection_start: Optional[Tuple[int, int]] = None
         self._ranking_selection_end: Optional[Tuple[int, int]] = None
         self._playback_status_spec = None
-        self._availability_warning_active = False
         self._ranking_highlights: Dict[str, str] = {}
         self._mini_photos: Dict[str, ImageTk.PhotoImage] = {}
         self._mini_placeholder: Optional[ImageTk.PhotoImage] = None
@@ -1148,6 +1081,10 @@ class SortView:
         header_row.grid(row=0, column=0, sticky="ew", pady=(0, 0))
 
         remove_var = tk.BooleanVar(value=False)
+        remove_var.trace_add(
+            "write",
+            lambda *_args, card_side=side: self._on_removal_toggled(card_side),
+        )
         remove_group = tk.Frame(header_row, bg=CARD_BG)
         remove_group.pack(side="right")
         remove_checkbox = ttk.Checkbutton(
@@ -1240,7 +1177,7 @@ class SortView:
             play_row,
             text=tr("sort.play_start", self.language),
             style="Play.TButton",
-            command=lambda: self._play(side, 0),
+            command=lambda: self._play(side, PLAY_FROM_START_MS),
         )
         play0.pack(side="left", padx=(0, 6))
 
@@ -1248,7 +1185,7 @@ class SortView:
             play_row,
             text=tr("sort.play_minute", self.language),
             style="Play.TButton",
-            command=lambda: self._play(side, 60000),
+            command=lambda: self._play(side, PLAY_FROM_MINUTE_MS),
         )
         play1.pack(side="left", padx=(0, 6))
 
@@ -2542,7 +2479,9 @@ class SortView:
             label_right_x = text_x + self._ranking_font.measure(fitted_label)
             self._ranking_copy_rows.append(
                 {
-                    "text": f"{fitted_label}\t{elo_text} {games_text}",
+                    "text": format_ranking_copy_row(
+                        fitted_label, elo_text, games_text
+                    ),
                     "label": fitted_label,
                     "elo": elo_text,
                     "games": games_text,
@@ -2707,11 +2646,15 @@ class SortView:
             fill=MUTED,
             tags=("ranking_header", "ranking_track_header"),
         )
+        # Center the header over the actual ELO/games value block: ELO right edge
+        # sits at `games_left_x - gap`, games start at `games_left_x`.
+        games_left_x = canvas_width - RANKING_PADDING_X - RANKING_GAMES_WIDTH
+        elo_games_center_x = games_left_x - RANKING_ELO_GAMES_GAP / 2
         canvas.create_text(
-            canvas_width - RANKING_PADDING_X + 5,
+            elo_games_center_x,
             center_y,
-            anchor="e",
-            text=tr("ranking.elo_games", self.language),
+            anchor="center",
+            text=tr("ranking.elo_games", self.language).strip(),
             font=self._small_font,
             fill=MUTED,
             tags=("ranking_header", "ranking_elo_header"),
@@ -3029,21 +2972,18 @@ class SortView:
         text: str,
         color: str = MUTED,
         spec=None,
-        auto_warning: bool = False,
     ) -> None:
         # Status is always one line, so the header (and the rest of the layout) does not jump.
         fitted = self._fit_one_line(text, PLAYBACK_STATUS_MAX_PX)
         self.playback_status_var.set(fitted)
         if spec is not None:
             self._playback_status_spec = (spec, color)
-        self._availability_warning_active = bool(auto_warning)
         self.playback_status_label.set_text(fitted, copy_text=text)
         self.playback_status_label.configure(fg=color)
 
     def _refresh_playback_status_language(self) -> None:
         if not self._playback_status_spec:
             return
-        auto_warning = getattr(self, "_availability_warning_active", False)
         spec, color = self._playback_status_spec
         if spec[0] == "playing":
             text = self._format_playback_playing(spec[1], spec[2])
@@ -3051,7 +2991,7 @@ class SortView:
             text = tr(spec[1], self.language, **spec[2])
         else:
             text = f"⚠ {playback_error_text(spec[1], spec[2], self.language)}"
-        self._set_playback_status(text, color, auto_warning=auto_warning)
+        self._set_playback_status(text, color)
 
     def _format_playback_playing(self, name: str, position: str) -> str:
         template = tr(
@@ -3098,30 +3038,6 @@ class SortView:
             return False
         return not self._is_track_unavailable(track)
 
-    def _show_unavailable_warning(self, auto_warning: bool = False) -> None:
-        self._set_playback_status(
-            f"⚠ {playback_error_text('unavailable', '', self.language)}",
-            WARN,
-            ("error", "unavailable", ""),
-            auto_warning=auto_warning,
-        )
-
-    def _refresh_availability_status(self) -> None:
-        tracks = (self.session.left, self.session.right)
-        unavailable = any(self._is_track_unavailable(track) for track in tracks)
-        if unavailable:
-            status = getattr(self, "_playback_status_spec", None)
-            playing = bool(status and status[0][0] == "playing")
-            busy = getattr(self, "_playback_pending", 0) > 0
-            if not busy and (
-                not playing or getattr(self, "_availability_warning_active", False)
-            ):
-                self._show_unavailable_warning(auto_warning=True)
-            return
-        if getattr(self, "_availability_warning_active", False):
-            self._set_playback_status("", MUTED)
-            self._playback_status_spec = None
-
     @staticmethod
     def _quarter_position_ms(track) -> int:
         duration_ms = getattr(track, "duration_ms", 0)
@@ -3151,9 +3067,8 @@ class SortView:
         if track is None:
             return
         if self._is_track_unavailable(track):
-            self._show_unavailable_warning(auto_warning=True)
             return
-        if position_ms >= 60000 and 0 < track.duration_ms < 75000:
+        if position_ms >= PLAY_FROM_MINUTE_MS and not can_seek_from_minute(track):
             return
         if track.is_local or not track.uri:
             self._set_playback_status(
@@ -3247,7 +3162,7 @@ class SortView:
             self.playback.play(uri, position_ms=position_ms)
             self._playback_queue.put(("playing", name, position_ms))
         except PlaybackError as exc:
-            self._playback_queue.put(("play_error", exc.code, exc.message))
+            self._playback_queue.put(("play_error", exc.code, exc.detail))
         except Exception as exc:
             self._playback_queue.put(("play_error", "unknown", str(exc)))
 
@@ -3283,7 +3198,7 @@ class SortView:
                 (
                     "auto_pause_error" if silent else "pause_error",
                     exc.code,
-                    exc.message,
+                    exc.detail,
                 )
             )
         except Exception as exc:
@@ -3444,6 +3359,7 @@ class SortView:
             self._request_pause(silent=True)
         self._publish_waiting_for_vote = False
         self._ranking_highlights = {}
+        self._clear_pending_removal_marks()
         self.last_vote_var.set("")
         self._render_pair(self.session.left, self.session.right)
         self._render_ranking()
@@ -3490,6 +3406,7 @@ class SortView:
                 self._request_pause(silent=True)
             self._publish_waiting_for_vote = False
             self._ranking_highlights = {}
+            self._clear_pending_removal_marks()
             self.last_vote_var.set("")
             self._render_pair(self.session.left, self.session.right)
             self._render_ranking()
@@ -3534,6 +3451,7 @@ class SortView:
             return
 
         self.session.refresh_current_pair()
+        self._clear_pending_removal_marks()
         self._render_pair(self.session.left, self.session.right)
         self._render_ranking()
         self._set_reset_status(
@@ -3589,11 +3507,7 @@ class SortView:
             card["play_quarter"].configure(
                 state="normal" if playable else "disabled"
             )
-            can_seek_1m = (
-                playable
-                and track is not None
-                and (track.duration_ms <= 0 or track.duration_ms >= 75000)
-            )
+            can_seek_1m = playable and can_seek_from_minute(track)
             card["play1"].configure(state="normal" if can_seek_1m else "disabled")
         self.pause_button.configure(state="disabled" if locked else "normal")
         self.language_toggle.set_enabled(not locked)
@@ -3662,7 +3576,7 @@ class SortView:
             result = self.publisher.publish(progress_callback=on_progress)
             self._publish_queue.put(("done", result))
         except PublishError as exc:
-            self._publish_queue.put(("error", exc.code, exc.message))
+            self._publish_queue.put(("error", exc.code, exc.detail))
         except Exception as exc:
             self._publish_queue.put(("error", "unknown", str(exc)))
 
@@ -3701,35 +3615,32 @@ class SortView:
                         text=tr("status.publish_button", self.language)
                     )
             elif kind == "done":
-                self._finish_publish(result=event[1], error_message=None)
+                self._finish_publish(result=event[1])
             elif kind == "error":
                 self._finish_publish(
                     result=None,
-                    error_message=event[2],
                     error_code=event[1],
+                    error_detail=event[2],
                 )
 
     def _finish_publish(
         self,
         result: Optional[PublishResult],
-        error_message: Optional[str],
-        error_code: str = "error",
+        error_code: Optional[str] = None,
+        error_detail: str = "",
     ) -> None:
-        if error_message is None:
+        if error_code is None:
             # After a successful publication the button stays locked until the next vote.
             self._publish_waiting_for_vote = True
         self._set_controls_locked(False)
         self.session.reload()
+        self._clear_pending_removal_marks()
         self._render_pair(self.session.left, self.session.right)
         self._render_ranking()
         self._update_controls()
 
-        if error_message is not None:
-            detail = (
-                tr("publish.error.empty", self.language)
-                if error_code == "empty"
-                else tr("publish.error.unknown", self.language, detail=error_message)
-            )
+        if error_code is not None:
+            detail = publish_error_text(error_code, error_detail, self.language)
             self._set_publish_status(
                 tr("status.publish_error", self.language, detail=detail), WARN
             )
@@ -3828,10 +3739,49 @@ class SortView:
             ellipsis=TITLE_ELLIPSIS,
         )
 
+    def _on_removal_toggled(self, side: str) -> None:
+        """Remember an unsaved removal mark for the track shown on this card."""
+        if getattr(self, "_rendering_removal_cards", False):
+            return
+        keys = getattr(self, "_card_track_keys", None)
+        track_key = keys.get(side) if keys is not None else None
+        card = getattr(self, "cards", {}).get(side)
+        if not track_key or card is None:
+            return
+        pending = getattr(self, "_pending_removal_marks", None)
+        if pending is None:
+            pending = {}
+            self._pending_removal_marks = pending
+        pending[track_key] = bool(card["remove_var"].get())
+
+    def _set_card_removal_value(self, side: str, card: dict, track) -> None:
+        """Set the removal checkbox from pending state or the database value."""
+        keys = getattr(self, "_card_track_keys", None)
+        if keys is not None:
+            keys[side] = getattr(track, "track_key", None) if track is not None else None
+        pending = getattr(self, "_pending_removal_marks", None) or {}
+        if track is not None and track.track_key in pending:
+            value = pending[track.track_key]
+        elif track is not None:
+            value = bool(track.marked_for_removal)
+        else:
+            value = False
+        rendering = getattr(self, "_rendering_removal_cards", False)
+        self._rendering_removal_cards = True
+        try:
+            card["remove_var"].set(value)
+        finally:
+            self._rendering_removal_cards = rendering
+
+    def _clear_pending_removal_marks(self) -> None:
+        """Drop unsaved removal marks after the pair was saved or reloaded from the DB."""
+        pending = getattr(self, "_pending_removal_marks", None)
+        if pending is not None:
+            pending.clear()
+
     def _render_pair(self, left, right) -> None:
         self._render_card("left", left)
         self._render_card("right", right)
-        self._refresh_availability_status()
 
     def _render_card(self, side: str, track) -> None:
         card = self.cards[side]
@@ -3842,7 +3792,7 @@ class SortView:
             card["artist"].set_text("")
             card["meta"].configure(text="", fg=MUTED)
             card["elo"].configure(text="")
-            card["remove_var"].set(False)
+            self._set_card_removal_value(side, card, None)
             card["remove_checkbox"].configure(state="disabled")
             card["button"].configure(
                 text=f"{arrow}  {tr('sort.vote', self.language)}",
@@ -3855,11 +3805,13 @@ class SortView:
             self._refresh_tooltips_hover()
             return
 
-        card["remove_var"].set(bool(track.marked_for_removal))
+        self._set_card_removal_value(side, card, track)
         card["remove_checkbox"].configure(state="normal")
-        title = sanitize_title(track.name)
+        title = track_display_title(track, self.language)
         card["title"].set_text(self._fit_title(title), copy_text=title)
-        artist = first_artist(track.artists, self.language)
+        artist = first_artist(
+            track.artists, self.language, getattr(track, "primary_artist", "")
+        )
         card["artist"].set_text(artist, copy_text=artist)
         unavailable = self._is_track_unavailable(track)
         if unavailable:
@@ -3897,7 +3849,7 @@ class SortView:
         card["play_quarter"].configure(
             state="normal" if playable else "disabled"
         )
-        can_seek_1m = track.duration_ms <= 0 or track.duration_ms >= 75000
+        can_seek_1m = can_seek_from_minute(track)
         card["play1"].configure(
             state="normal" if (playable and can_seek_1m) else "disabled"
         )
@@ -4004,8 +3956,6 @@ class SortView:
             self._return_focus_from_matchmaking()
             return
         self._matchmaking_key = method_key
-        self._render_pair(self.session.left, self.session.right)
-        self._render_ranking()
         self._return_focus_from_matchmaking()
 
     def _undo_failure_text(self, status: str) -> str:
@@ -4047,6 +3997,7 @@ class SortView:
         self._undo_blocked_until_vote = False
         self._publish_waiting_for_vote = False
         self._ranking_highlights = {}
+        self._clear_pending_removal_marks()
         self.last_vote_var.set("")
         self._last_vote_ts = 0.0
         self._set_undo_status(tr("sort.undo_success", self.language), ACCENT)
@@ -4062,7 +4013,7 @@ class SortView:
             return
         left_track, right_track = self.session.left, self.session.right
         now = time.monotonic()
-        if now - self._last_vote_ts < 0.15:
+        if now - self._last_vote_ts < VOTE_DEBOUNCE_SECONDS:
             return
         self._last_vote_ts = now
 
@@ -4087,6 +4038,7 @@ class SortView:
             )
             return
 
+        self._clear_pending_removal_marks()
         if self.auto_pause_var.get() and self._playback_active:
             self._request_pause(silent=True)
         self._publish_waiting_for_vote = False

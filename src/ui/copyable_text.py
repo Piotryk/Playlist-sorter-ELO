@@ -52,6 +52,7 @@ class CopyableText(tk.Text):
         self.bind("<<Cut>>", lambda _event: "break")
         self.bind("<Button-2>", lambda _event: "break")
         self._textvariable = textvariable
+        self._copy_text = ""
         if textvariable is None:
             self.set_text(text)
         else:

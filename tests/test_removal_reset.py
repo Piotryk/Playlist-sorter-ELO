@@ -5,7 +5,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from models import Rating
-from ui.sort_view import ACCENT, SortView
+from ui.sort_view import SortView
+from ui.theme import ACCENT
 
 
 class RemovalResetTests(unittest.TestCase):

@@ -11,14 +11,8 @@ from ui.playlist_chooser import (
     PlaylistChooser,
     playlist_search_name,
 )
-from ui.sort_view import (
-    ACCENT,
-    CARD_BORDER,
-    LOSS,
-    TEXT,
-    MUTED,
-    normalize_search_text,
-)
+from ui.text_layout import normalize_search_text
+from ui.theme import ACCENT, CARD_BORDER, LOSS, MUTED, TEXT
 
 
 class _FakeVar:
@@ -548,14 +542,19 @@ class PlaylistSearchHighlightTests(unittest.TestCase):
             highlightcolor=ACCENT,
         )
 
-    def test_update_highlight_refreshes_cards(self):
+    def test_selected_playlist_gets_accent_border(self):
         chooser = self.make_chooser()
-        PlaylistChooser.update_highlight(chooser, "B")
-        self.assertEqual(chooser.last_playlist_id, "B")
+        chooser.last_playlist_id = "B"
+        PlaylistChooser._refresh_card_highlights(chooser)
         chooser.cards["B"]["frame"].configure.assert_called_once_with(
             bg=CARD_BG,
             highlightbackground=ACCENT,
             highlightcolor=ACCENT,
+        )
+        chooser.cards["A"]["frame"].configure.assert_called_once_with(
+            bg=CARD_BG,
+            highlightbackground=CARD_BORDER,
+            highlightcolor=CARD_BORDER,
         )
 
 

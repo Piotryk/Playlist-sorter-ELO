@@ -21,15 +21,15 @@ from playlist_loader import build_track_availability, load_playlist
 from publisher import Publisher
 from repository import Repository
 from sorter import SortSession
-from spotify_service import SpotifyService, translate_fetch_error
+from spotify_service import SpotifyService
 from ui.branding import apply_window_icon
 from ui.sort_view import (
-    BASE_BG,
     MIN_WINDOW_HEIGHT,
     MIN_WINDOW_WIDTH,
     SortView,
     fit_window_size,
 )
+from ui.theme import BASE_BG
 from ui.playlist_chooser import (
     LoadingScreen,
     PlaylistChooser,
@@ -38,7 +38,7 @@ from ui.playlist_chooser import (
     format_playlist_loading_title,
 )
 from ui.tooltip import get_saved_tooltips_enabled, save_tooltips_enabled
-from ui.translations import get_saved_language, normalize_language, tr
+from ui.translations import fetch_error_text, get_saved_language, normalize_language, tr
 
 # Minimum visible time of the playlist loading screen (start / refresh /
 # cache return), so the user can see the indicator and playlist count.
@@ -897,7 +897,11 @@ class AppController:
 
     def _format_error(self, exc: Exception, what_key: str) -> str:
         if isinstance(exc, SpotifyException):
-            return translate_fetch_error(exc, language=self.language)
+            return fetch_error_text(
+                int(getattr(exc, "http_status", 0) or 0),
+                str(getattr(exc, "msg", "") or ""),
+                self.language,
+            )
         return tr(
             "error.fetch_list",
             self.language,

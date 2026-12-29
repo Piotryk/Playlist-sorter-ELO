@@ -1,4 +1,4 @@
-"""Spotify playback control: device selection, memory and readable errors."""
+"""Spotify playback control: device selection, memory and coded errors."""
 
 import threading
 from dataclasses import dataclass
@@ -26,11 +26,11 @@ class Device:
 
 
 class PlaybackError(Exception):
-    """Playback failure carrying a machine-readable code and a readable message."""
-    def __init__(self, message: str, code: str = "error"):
-        """Create the error with its code and message."""
-        super().__init__(message)
-        self.message = message
+    """Playback failure carrying a machine-readable code and diagnostic detail."""
+    def __init__(self, detail: str = "", code: str = "error"):
+        """Create the error with diagnostic detail and its code."""
+        super().__init__(detail or code)
+        self.detail = str(detail or "")
         self.code = code
 
 
@@ -76,10 +76,7 @@ class PlaybackController:
     def play(self, track_uri: str, is_local: bool = False, position_ms: int = 0) -> str:
         """Start a track in the playlist context, trying devices in order until one works."""
         if is_local or not track_uri:
-            raise PlaybackError(
-                "Pliki lokalne nie mogą być odtwarzane przez Spotify.",
-                "local",
-            )
+            raise PlaybackError("local_file" if is_local else "missing_uri", "local")
         position_ms = max(0, int(position_ms))
         with self._lock:
             saved = self.repository.get_last_device_id()
@@ -108,16 +105,8 @@ class PlaybackController:
                     last_error = exc
 
             if last_error is not None:
-                raise PlaybackError(
-                    "Nie udało się odtworzyć utworu na żadnym dostępnym urządzeniu "
-                    "Spotify. Sprawdź, czy aplikacja Spotify jest otwarta i zalogowana.",
-                    "device",
-                ) from last_error
-            raise PlaybackError(
-                "Nie znaleziono urządzenia Spotify. Otwórz aplikację Spotify "
-                "(telefon lub komputer), żeby mogła przejąć odtwarzanie, i spróbuj ponownie.",
-                "device",
-            )
+                raise PlaybackError("all_devices_failed", "device") from last_error
+            raise PlaybackError("no_device", "device")
 
     def pause(self) -> None:
         """Pause playback on the last used or first available device."""
@@ -144,12 +133,5 @@ class PlaybackController:
                     last_error = exc
 
             if last_error is not None:
-                raise PlaybackError(
-                    "Nie udało się zatrzymać odtwarzania na żadnym dostępnym "
-                    "urządzeniu Spotify.",
-                    "device",
-                ) from last_error
-            raise PlaybackError(
-                "Nie znaleziono urządzenia Spotify, na którym można zatrzymać odtwarzanie.",
-                "device",
-            )
+                raise PlaybackError("all_devices_failed", "device") from last_error
+            raise PlaybackError("no_device", "device")
