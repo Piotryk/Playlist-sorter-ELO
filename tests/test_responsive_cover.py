@@ -1,6 +1,6 @@
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock, call
+from unittest.mock import Mock, call, patch
 
 from ui.sort_view import (
     CARD_ELO_BOTTOM_PAD,
@@ -155,18 +155,40 @@ class ResponsiveCoverTest(unittest.TestCase):
         self.assertEqual(len(view._placeholder_photos), 1)
         view._load_cover.assert_not_called()
 
-    def test_resize_is_debounced_to_single_scheduled_job(self):
+    def test_cover_resize_timer_waits_while_mouse_button_is_down(self):
+        view = object.__new__(SortView)
+        view._shutdown = False
+        view._cover_resize_job = "job"
+        view.root = Mock()
+        view.root.after.return_value = "job2"
+        view._apply_responsive_cover_size = Mock()
+
+        with patch(
+            "ui.sort_view.primary_mouse_button_down", return_value=True
+        ):
+            SortView._on_cover_resize_timer(view)
+        self.assertEqual(view._cover_resize_job, "job2")
+        view._apply_responsive_cover_size.assert_not_called()
+
+        with patch(
+            "ui.sort_view.primary_mouse_button_down", return_value=False
+        ):
+            SortView._on_cover_resize_timer(view)
+        view._apply_responsive_cover_size.assert_called_once_with()
+
+    def test_resize_trailing_debounce_cancels_and_reschedules_job(self):
         view = object.__new__(SortView)
         view._shutdown = False
         view._cover_resize_job = None
         view.root = Mock()
-        view.root.after.return_value = "job"
+        view.root.after.side_effect = ["job1", "job2"]
 
         SortView._schedule_cover_resize(view)
         SortView._schedule_cover_resize(view)
 
-        view.root.after.assert_called_once()
-        self.assertEqual(view._cover_resize_job, "job")
+        self.assertEqual(view.root.after.call_count, 2)
+        view.root.after_cancel.assert_called_once_with("job1")
+        self.assertEqual(view._cover_resize_job, "job2")
 
 
 if __name__ == "__main__":

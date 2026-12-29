@@ -15,6 +15,7 @@ from models import PlaylistSummary
 from ui.branding import SpotifyLink
 from ui.copyable_text import CopyableText
 from ui.language_toggle import LanguageToggle
+from ui.resize import RESIZE_DEBOUNCE_MS, primary_mouse_button_down
 from ui.shortcuts import (
     SEARCH_NEXT_DISPLAY,
     SEARCH_NEXT_SEQUENCE,
@@ -50,6 +51,9 @@ GRID_PAD = 8
 NAME_FONT = ("Segoe UI", 11, "bold")
 # F22: delikatne tło karty playlisty trafionej wyszukiwarką.
 CARD_SEARCH_BG = "#2a4033"
+# F26: trailing debounce układu kart przy zmianie rozmiaru okna (120 ms,
+# żeby wolniejsze przeliczenie Tk nie odpalało układu w trakcie przeciągania).
+CHOOSER_RESIZE_DELAY_MS = RESIZE_DEBOUNCE_MS
 
 
 def format_track_count(count: Optional[int], language: str = "pl") -> str:
@@ -217,6 +221,9 @@ class PlaylistChooser(tk.Frame):
         self._requested_urls = set()
         self._failed_urls = set()
         self._poll_job: Optional[str] = None
+        self._resize_job: Optional[str] = None
+        self._pending_canvas_width: Optional[int] = None
+        self._pending_canvas_height: Optional[int] = None
         self._name_wrap_px = -1
         self._search_placeholder_active = False
         self._search_query: Optional[str] = None
@@ -970,10 +977,47 @@ class PlaylistChooser(tk.Frame):
         self._update_scrollregion()
 
     def _on_canvas_configure(self, event) -> None:
-        width = max(1, int(event.width))
-        self.canvas.itemconfigure(self._window_id, width=width)
+        self._pending_canvas_width = max(1, int(event.width))
+        self._pending_canvas_height = max(1, int(event.height))
+        self._schedule_resize_layout()
+
+    def _schedule_resize_layout(self) -> None:
+        # Trailing debounce: kazde <Configure> przesuwa termin, wiec uklad
+        # kart (szerokosc okna canvasu, zawijanie, scrollregion) jest
+        # przeliczany raz po zakonczeniu przeciagania.
+        job = self._resize_job
+        if job is not None:
+            self._resize_job = None
+            try:
+                self.after_cancel(job)
+            except (AttributeError, tk.TclError):
+                pass
+        try:
+            self._resize_job = self.after(
+                CHOOSER_RESIZE_DELAY_MS, self._on_resize_timer
+            )
+        except tk.TclError:
+            self._resize_job = None
+
+    def _on_resize_timer(self) -> None:
+        self._resize_job = None
+        if primary_mouse_button_down():
+            self._schedule_resize_layout()
+            return
+        self._apply_responsive_layout()
+
+    def _apply_responsive_layout(self) -> None:
+        self._resize_job = None
+        width = self._pending_canvas_width
+        height = self._pending_canvas_height
+        if not width:
+            return
+        try:
+            self.canvas.itemconfigure(self._window_id, width=width)
+        except (AttributeError, tk.TclError):
+            return
         self._wrap_names(width)
-        self._update_scrollregion(event.height)
+        self._update_scrollregion(height)
 
     def _wrap_names(self, width: int) -> None:
         cell = width / float(GRID_COLUMNS)
@@ -1109,6 +1153,13 @@ class PlaylistChooser(tk.Frame):
             except tk.TclError:
                 pass
             self._poll_job = None
+        resize_job = getattr(self, "_resize_job", None)
+        if resize_job is not None:
+            self._resize_job = None
+            try:
+                self.after_cancel(resize_job)
+            except (AttributeError, tk.TclError):
+                pass
         tooltips = getattr(self, "_tooltips", None)
         if tooltips is not None:
             tooltips.destroy()

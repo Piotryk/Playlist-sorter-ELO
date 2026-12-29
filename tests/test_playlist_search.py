@@ -6,6 +6,7 @@ from models import PlaylistSummary
 from ui.playlist_chooser import (
     CARD_BG,
     CARD_SEARCH_BG,
+    CHOOSER_RESIZE_DELAY_MS,
     PlaylistChooser,
     playlist_search_name,
 )
@@ -555,6 +556,108 @@ class PlaylistSearchHighlightTests(unittest.TestCase):
             highlightbackground=ACCENT,
             highlightcolor=ACCENT,
         )
+
+
+class PlaylistChooserResizeDebounceTests(unittest.TestCase):
+    def _chooser(self):
+        chooser = object.__new__(PlaylistChooser)
+        chooser._resize_job = None
+        chooser._pending_canvas_width = None
+        chooser._pending_canvas_height = None
+        chooser._window_id = 7
+        chooser.canvas = Mock()
+        chooser._wrap_names = Mock()
+        chooser._update_scrollregion = Mock()
+        chooser.after = Mock(side_effect=["job1", "job2"])
+        chooser.after_cancel = Mock()
+        return chooser
+
+    def test_canvas_configure_reschedules_trailing_debounce_without_layout(self):
+        chooser = self._chooser()
+
+        PlaylistChooser._on_canvas_configure(
+            chooser, SimpleNamespace(width=800, height=600)
+        )
+        self.assertEqual(chooser._pending_canvas_width, 800)
+        self.assertEqual(chooser._pending_canvas_height, 600)
+        self.assertEqual(chooser._resize_job, "job1")
+        self.assertEqual(chooser.after.call_args.args[0], CHOOSER_RESIZE_DELAY_MS)
+        chooser.after.assert_called_once()
+        chooser.after_cancel.assert_not_called()
+        chooser.canvas.itemconfigure.assert_not_called()
+        chooser._wrap_names.assert_not_called()
+        chooser._update_scrollregion.assert_not_called()
+
+        PlaylistChooser._on_canvas_configure(
+            chooser, SimpleNamespace(width=900, height=650)
+        )
+        self.assertEqual(chooser._pending_canvas_width, 900)
+        self.assertEqual(chooser._pending_canvas_height, 650)
+        self.assertEqual(chooser.after.call_count, 2)
+        chooser.after_cancel.assert_called_once_with("job1")
+        self.assertEqual(chooser._resize_job, "job2")
+        chooser.canvas.itemconfigure.assert_not_called()
+        chooser._wrap_names.assert_not_called()
+        chooser._update_scrollregion.assert_not_called()
+
+    def test_resize_timer_defers_layout_while_mouse_button_is_down(self):
+        chooser = self._chooser()
+        chooser._pending_canvas_width = 900
+        chooser._pending_canvas_height = 650
+        chooser._resize_job = "job"
+
+        with patch(
+            "ui.playlist_chooser.primary_mouse_button_down", return_value=True
+        ):
+            PlaylistChooser._on_resize_timer(chooser)
+
+        self.assertEqual(chooser._resize_job, "job1")
+        chooser.after.assert_called_once()
+        chooser.canvas.itemconfigure.assert_not_called()
+        chooser._wrap_names.assert_not_called()
+
+        with patch(
+            "ui.playlist_chooser.primary_mouse_button_down", return_value=False
+        ):
+            PlaylistChooser._on_resize_timer(chooser)
+
+        self.assertIsNone(chooser._resize_job)
+        chooser.canvas.itemconfigure.assert_called_once_with(7, width=900)
+        chooser._wrap_names.assert_called_once_with(900)
+        chooser._update_scrollregion.assert_called_once_with(650)
+
+    def test_apply_responsive_layout_updates_width_wrap_and_scrollregion(self):
+        chooser = self._chooser()
+        chooser._resize_job = "job2"
+        chooser._pending_canvas_width = 900
+        chooser._pending_canvas_height = 650
+
+        PlaylistChooser._apply_responsive_layout(chooser)
+
+        self.assertIsNone(chooser._resize_job)
+        chooser.canvas.itemconfigure.assert_called_once_with(7, width=900)
+        chooser._wrap_names.assert_called_once_with(900)
+        chooser._update_scrollregion.assert_called_once_with(650)
+
+    def test_apply_responsive_layout_without_pending_size_does_nothing(self):
+        chooser = self._chooser()
+        PlaylistChooser._apply_responsive_layout(chooser)
+        chooser.canvas.itemconfigure.assert_not_called()
+        chooser._wrap_names.assert_not_called()
+        chooser._update_scrollregion.assert_not_called()
+
+    def test_destroy_cancels_pending_resize_job(self):
+        chooser = object.__new__(PlaylistChooser)
+        chooser._poll_job = None
+        chooser._resize_job = "resize-job"
+        chooser.after_cancel = Mock()
+        chooser._root_click_bound = False
+        chooser._root_escape_bound = False
+        chooser._toplevel = SimpleNamespace(unbind=Mock())
+        with patch("ui.playlist_chooser.tk.Frame.destroy"):
+            chooser.destroy()
+        chooser.after_cancel.assert_called_once_with("resize-job")
+        self.assertIsNone(chooser._resize_job)
 
 
 class PlaylistChooserDestroyTests(unittest.TestCase):

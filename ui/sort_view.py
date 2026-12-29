@@ -30,6 +30,7 @@ from sorter import SortSession
 from ui.branding import SpotifyLink
 from ui.copyable_text import CopyableText, ask_ok_cancel, showwarning
 from ui.language_toggle import LanguageToggle
+from ui.resize import RESIZE_DEBOUNCE_MS, primary_mouse_button_down
 from ui.shortcuts import (
     SEARCH_NEXT_DISPLAY,
     SEARCH_NEXT_SEQUENCE,
@@ -83,7 +84,7 @@ DEFAULT_WINDOW_HEIGHT = 880
 MIN_WINDOW_HEIGHT = 680
 # Okładka na karcie sortowania kurczy sie razem z oknem (maks. z config.IMG_SIZE).
 MIN_CARD_COVER_SIZE = 96
-CARD_COVER_RESIZE_DELAY_MS = 60
+CARD_COVER_RESIZE_DELAY_MS = RESIZE_DEBOUNCE_MS
 # Zapas na pasku zadania/ramce okna przy dopasowaniu startowej geometrii.
 WINDOW_SCREEN_MARGIN_X = 24
 WINDOW_SCREEN_MARGIN_Y = 100
@@ -91,7 +92,7 @@ WINDOW_SCREEN_MARGIN_Y = 100
 RANKING_CANVAS_WIDTH = 440
 # Minimalna szerokosc panelu przy minimalnym oknie (stale kolumny bez zmian).
 RANKING_MIN_CANVAS_WIDTH = 320
-RANKING_RESIZE_DELAY_MS = 60
+RANKING_RESIZE_DELAY_MS = RESIZE_DEBOUNCE_MS
 RANKING_ROW_HEIGHT = 28
 RANKING_COVER_SIZE = 16
 RANKING_PADDING_X = 10
@@ -1566,18 +1567,42 @@ class SortView:
             return
         self._pending_ranking_width = width
         if width == current:
+            self._cancel_after_job("_ranking_resize_job")
             return
         self._schedule_ranking_resize()
 
-    def _schedule_ranking_resize(self) -> None:
-        if getattr(self, "_shutdown", False) or self._ranking_resize_job is not None:
+    def _cancel_after_job(self, attribute: str) -> None:
+        """Anuluje zaplanowane zadanie `after` (trailing debounce resize)."""
+        job = getattr(self, attribute, None)
+        if job is None:
             return
+        setattr(self, attribute, None)
+        try:
+            self.root.after_cancel(job)
+        except (AttributeError, tk.TclError):
+            pass
+
+    def _schedule_ranking_resize(self) -> None:
+        if getattr(self, "_shutdown", False):
+            return
+        # Trailing debounce: kazde <Configure> przesuwa termin, wiec pelny
+        # render rankingu wykonuje sie raz po zakonczeniu przeciagania.
+        self._cancel_after_job("_ranking_resize_job")
         try:
             self._ranking_resize_job = self.root.after(
-                RANKING_RESIZE_DELAY_MS, self._apply_responsive_ranking_width
+                RANKING_RESIZE_DELAY_MS, self._on_ranking_resize_timer
             )
         except tk.TclError:
             self._ranking_resize_job = None
+
+    def _on_ranking_resize_timer(self) -> None:
+        self._ranking_resize_job = None
+        if getattr(self, "_shutdown", False):
+            return
+        if primary_mouse_button_down():
+            self._schedule_ranking_resize()
+            return
+        self._apply_responsive_ranking_width()
 
     def _apply_responsive_ranking_width(self) -> None:
         self._ranking_resize_job = None
@@ -2703,14 +2728,26 @@ class SortView:
         self._schedule_cover_resize()
 
     def _schedule_cover_resize(self) -> None:
-        if self._shutdown or self._cover_resize_job is not None:
+        if self._shutdown:
             return
+        # Trailing debounce: podczas przeciagania okna timer jest przesuwany,
+        # a okładki przeliczamy dopiero po ustaniu zmian rozmiaru.
+        self._cancel_after_job("_cover_resize_job")
         try:
             self._cover_resize_job = self.root.after(
-                CARD_COVER_RESIZE_DELAY_MS, self._apply_responsive_cover_size
+                CARD_COVER_RESIZE_DELAY_MS, self._on_cover_resize_timer
             )
         except tk.TclError:
             self._cover_resize_job = None
+
+    def _on_cover_resize_timer(self) -> None:
+        self._cover_resize_job = None
+        if self._shutdown:
+            return
+        if primary_mouse_button_down():
+            self._schedule_cover_resize()
+            return
+        self._apply_responsive_cover_size()
 
     def _responsive_cover_size(self) -> int:
         card = self.cards.get("left") if getattr(self, "cards", None) else None

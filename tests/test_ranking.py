@@ -1,6 +1,6 @@
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from elo import EloConfig, update_ratings
 from models import PlaylistItem, Rating
@@ -484,7 +484,29 @@ class ResponsiveRankingResizeTest(unittest.TestCase):
         self.assertEqual(widths, sorted(widths))
         self.assertTrue(all(RANKING_MIN_CANVAS_WIDTH <= w <= RANKING_CANVAS_WIDTH for w in widths))
 
-    def test_container_configure_schedules_single_debounced_resize(self):
+    def test_container_configure_trailing_debounce_reschedules_resize(self):
+        view = object.__new__(SortView)
+        view._shutdown = False
+        view._ranking_canvas_width = RANKING_CANVAS_WIDTH
+        view._pending_ranking_width = RANKING_CANVAS_WIDTH
+        view._ranking_resize_job = None
+        view.root = Mock()
+        view.root.after.side_effect = ["job1", "job2"]
+
+        SortView._on_container_configure(
+            view, SimpleNamespace(width=MIN_WINDOW_WIDTH)
+        )
+        self.assertEqual(view._pending_ranking_width, RANKING_MIN_CANVAS_WIDTH)
+        self.assertEqual(view.root.after.call_count, 1)
+        self.assertEqual(view._ranking_resize_job, "job1")
+
+        SortView._on_container_configure(view, SimpleNamespace(width=1360))
+        self.assertEqual(view._pending_ranking_width, 368)
+        self.assertEqual(view.root.after.call_count, 2)
+        view.root.after_cancel.assert_called_once_with("job1")
+        self.assertEqual(view._ranking_resize_job, "job2")
+
+    def test_container_configure_back_to_current_width_cancels_pending_resize(self):
         view = object.__new__(SortView)
         view._shutdown = False
         view._ranking_canvas_width = RANKING_CANVAS_WIDTH
@@ -493,16 +515,33 @@ class ResponsiveRankingResizeTest(unittest.TestCase):
         view.root = Mock()
         view.root.after.return_value = "job"
 
-        SortView._on_container_configure(
-            view, SimpleNamespace(width=MIN_WINDOW_WIDTH)
-        )
-        self.assertEqual(view._pending_ranking_width, RANKING_MIN_CANVAS_WIDTH)
-        view.root.after.assert_called_once()
-        self.assertEqual(view._ranking_resize_job, "job")
-
         SortView._on_container_configure(view, SimpleNamespace(width=1360))
-        self.assertEqual(view._pending_ranking_width, 368)
-        self.assertEqual(view.root.after.call_count, 1)
+        self.assertEqual(view._ranking_resize_job, "job")
+        SortView._on_container_configure(
+            view, SimpleNamespace(width=DEFAULT_WINDOW_WIDTH)
+        )
+        self.assertEqual(view._pending_ranking_width, RANKING_CANVAS_WIDTH)
+        view.root.after.assert_called_once()
+        view.root.after_cancel.assert_called_once_with("job")
+        self.assertIsNone(view._ranking_resize_job)
+
+    def test_ranking_resize_timer_waits_while_mouse_button_is_down(self):
+        view = object.__new__(SortView)
+        view._shutdown = False
+        view._ranking_resize_job = "job"
+        view._pending_ranking_width = RANKING_MIN_CANVAS_WIDTH
+        view.root = Mock()
+        view.root.after.return_value = "job2"
+        view._apply_responsive_ranking_width = Mock()
+
+        with patch("ui.sort_view.primary_mouse_button_down", return_value=True):
+            SortView._on_ranking_resize_timer(view)
+        self.assertEqual(view._ranking_resize_job, "job2")
+        view._apply_responsive_ranking_width.assert_not_called()
+
+        with patch("ui.sort_view.primary_mouse_button_down", return_value=False):
+            SortView._on_ranking_resize_timer(view)
+        view._apply_responsive_ranking_width.assert_called_once_with()
 
     def test_apply_responsive_ranking_width_configures_canvases_and_rerenders(self):
         view = object.__new__(SortView)
