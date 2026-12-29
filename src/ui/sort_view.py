@@ -19,10 +19,19 @@ from defaults import (
     SEED_MIN_RATING,
     TITLE_SANITIZE_DASHES,
     TITLE_SANITIZE_WORDS,
+    UNDO_WINDOW_MINUTES,
 )
 from elo import round_rating
 from local_files import is_local_file_track
 from matcher import get_matchmaking_method, get_matchmaking_methods
+from models import (
+    UNDO_IMPORTED,
+    UNDO_NO_COMPARISON,
+    UNDO_OK,
+    UNDO_STATE_CHANGED,
+    UNDO_TOO_OLD,
+    UNDO_UNAVAILABLE,
+)
 from playback import PlaybackController, PlaybackError
 from publisher import Publisher, PublishError, PublishResult
 from seeding import position_offsets
@@ -752,6 +761,7 @@ class SortView:
         self._publish_queue: "queue.Queue" = queue.Queue()
         self._publishing = False
         self._publish_waiting_for_vote = False
+        self._undo_blocked_until_vote = False
 
         # Left ranking panel (F6): colors state and mini covers.
         self._ranking_tracks: List = []
@@ -789,6 +799,7 @@ class SortView:
         self.publish_status_var = tk.StringVar(value="")
         self.reset_status_var = tk.StringVar(value="")
         self.import_status_var = tk.StringVar(value="")
+        self.undo_status_var = tk.StringVar(value="")
 
         self._title_font = tkfont.Font(root=self.root, font=FONT_TRACK)
         self._header_title_font = tkfont.Font(root=self.root, font=FONT_TITLE)
@@ -861,6 +872,8 @@ class SortView:
         self.auto_pause_checkbox.configure(text=tr("sort.auto_pause", language))
         self.pause_button.configure(text=tr("sort.pause", language))
         self.draw_button.configure(text=tr("sort.draw", language))
+        if hasattr(self, "undo_button"):
+            self.undo_button.configure(text=tr("sort.undo", language))
         self.publish_button.configure(text=tr("sort.publish", language))
         self.reset_button.configure(text=tr("sort.reset_ratings", language))
         self.reset_removal_button.configure(text=tr("sort.reset_marks", language))
@@ -878,6 +891,8 @@ class SortView:
         self.publish_status_var.set("")
         self.reset_status_var.set("")
         self.import_status_var.set("")
+        if hasattr(self, "undo_status_var"):
+            self.undo_status_var.set("")
         self._notice_source = None
         self._render_pair(self.session.left, self.session.right)
         self._render_ranking()
@@ -1542,10 +1557,17 @@ class SortView:
         self.cards["left"] = self._make_card(comparison, "left")
         self.cards["left"]["frame"].grid(row=0, column=0, sticky="nsew")
         versus = tk.Frame(comparison, bg=BASE_BG)
-        versus.grid(row=0, column=1, padx=16)
-        tk.Label(versus, text="VS", font=FONT_VS, fg=MUTED, bg=BASE_BG).pack()
+        versus.grid(row=0, column=1, padx=16, sticky="ns")
+        versus.grid_columnconfigure(0, weight=1)
+        versus.grid_rowconfigure(0, weight=1)
+        versus.grid_rowconfigure(2, weight=1)
+        versus_center = tk.Frame(versus, bg=BASE_BG)
+        versus_center.grid(row=1, column=0)
+        tk.Label(
+            versus_center, text="VS", font=FONT_VS, fg=MUTED, bg=BASE_BG
+        ).pack()
         self.draw_button = ttk.Button(
-            versus,
+            versus_center,
             text=tr("sort.draw", self.language),
             style="Draw.TButton",
             command=lambda: self._vote("draw"),
@@ -1557,6 +1579,21 @@ class SortView:
                 "sort.tip_draw",
                 self.language,
                 shortcut=shortcut_display("draw"),
+            ),
+        )
+        self.undo_button = ttk.Button(
+            versus,
+            text=tr("sort.undo", self.language),
+            style="Back.TButton",
+            command=self._undo,
+        )
+        self.undo_button.grid(row=3, column=0, pady=(0, 2))
+        self._tooltips.register_hover(
+            self.undo_button,
+            lambda: tr(
+                "sort.tip_undo",
+                self.language,
+                shortcut=shortcut_display("undo"),
             ),
         )
         self.cards["right"] = self._make_card(comparison, "right")
@@ -1785,13 +1822,23 @@ class SortView:
             bg=PANEL_BG,
         )
         import_notice.frame.grid(row=0, column=0, sticky="nsew")
+        undo_notice = FixedLinesLabel(
+            notice,
+            variable=self.undo_status_var,
+            font=self._small_font,
+            max_lines=NOTICE_LINES,
+            bg=PANEL_BG,
+        )
+        undo_notice.frame.grid(row=0, column=0, sticky="nsew")
         self.publish_status_label = publish_notice.label
         self.reset_status_label = reset_notice.label
         self.import_status_label = import_notice.label
+        self.undo_status_label = undo_notice.label
         self._notice_frames = {
             "publish": publish_notice.frame,
             "reset": reset_notice.frame,
             "import": import_notice.frame,
+            "undo": undo_notice.frame,
         }
         self._refresh_notice()
 
@@ -2694,6 +2741,8 @@ class SortView:
         elif shortcut.action == "play_quarter":
             (side,) = shortcut.argument
             self._play_quarter(side)
+        elif shortcut.action == "undo":
+            self._undo()
 
     def _search_entry_has_focus(self) -> bool:
         entry = getattr(self, "search_entry", None)
@@ -3301,6 +3350,7 @@ class SortView:
             ("publish", self.publish_status_var),
             ("reset", self.reset_status_var),
             ("import", self.import_status_var),
+            ("undo", self.undo_status_var),
         ):
             if variable.get():
                 return source
@@ -3333,10 +3383,21 @@ class SortView:
             self._notice_source = self._fallback_notice_source()
         self._refresh_notice()
 
+    def _set_undo_status(self, text: str, color: str = MUTED) -> None:
+        if not hasattr(self, "undo_status_var"):
+            return
+        self.undo_status_var.set(text)
+        self.undo_status_label.configure(fg=color)
+        if text:
+            self._notice_source = "undo"
+        elif self._notice_source == "undo":
+            self._notice_source = self._fallback_notice_source()
+        self._refresh_notice()
+
     def _refresh_notice(self) -> None:
-        """Show a publish, reset or import notice in the shared area."""
+        """Show a publish, reset, import or undo notice in the shared area."""
         source = self._notice_source
-        if source not in ("publish", "reset", "import"):
+        if source not in ("publish", "reset", "import", "undo"):
             source = "publish"
         self._notice_frames[source].lift()
 
@@ -3548,11 +3609,22 @@ class SortView:
         self.draw_button.configure(
             state="normal" if (not locked and has_pair) else "disabled"
         )
+        self._update_undo_button()
         if locked:
             self.publish_button.configure(state="disabled")
             self._refresh_tooltips_hover()
         else:
             self._update_publish_button()
+
+    def _update_undo_button(self) -> None:
+        if not hasattr(self, "undo_button"):
+            return
+        blocked = bool(getattr(self, "_undo_blocked_until_vote", False))
+        locked = bool(getattr(self, "_publishing", False))
+        self.undo_button.configure(
+            state="disabled" if (blocked or locked) else "normal"
+        )
+        self._refresh_tooltips_hover()
 
     def _publish(self) -> None:
         if (
@@ -3936,6 +4008,53 @@ class SortView:
         self._render_ranking()
         self._return_focus_from_matchmaking()
 
+    def _undo_failure_text(self, status: str) -> str:
+        if status == UNDO_NO_COMPARISON:
+            return tr("undo.no_comparison", self.language)
+        if status == UNDO_TOO_OLD:
+            return tr(
+                "undo.too_old",
+                self.language,
+                minutes=UNDO_WINDOW_MINUTES,
+            )
+        if status == UNDO_IMPORTED:
+            return tr("undo.imported", self.language)
+        if status == UNDO_UNAVAILABLE:
+            return tr("undo.unavailable", self.language)
+        if status == UNDO_STATE_CHANGED:
+            return tr("undo.changed", self.language)
+        return tr("undo.unknown", self.language)
+
+    def _undo(self) -> None:
+        if getattr(self, "_publishing", False):
+            return
+        if getattr(self, "_undo_blocked_until_vote", False):
+            return
+        try:
+            result = self.session.undo_last_vote()
+        except Exception:
+            self._undo_blocked_until_vote = True
+            self._set_undo_status(tr("undo.unknown", self.language), WARN)
+            self._update_undo_button()
+            return
+        if result.status != UNDO_OK:
+            self._undo_blocked_until_vote = True
+            self._set_undo_status(
+                self._undo_failure_text(result.status), WARN
+            )
+            self._update_undo_button()
+            return
+        self._undo_blocked_until_vote = False
+        self._publish_waiting_for_vote = False
+        self._ranking_highlights = {}
+        self.last_vote_var.set("")
+        self._last_vote_ts = 0.0
+        self._set_undo_status(tr("sort.undo_success", self.language), ACCENT)
+        self._render_pair(self.session.left, self.session.right)
+        self._render_ranking()
+        self._update_controls()
+        self._update_undo_button()
+
     def _vote(self, side: str) -> None:
         if self._publishing:
             return
@@ -3971,6 +4090,10 @@ class SortView:
         if self.auto_pause_var.get() and self._playback_active:
             self._request_pause(silent=True)
         self._publish_waiting_for_vote = False
+        self._undo_blocked_until_vote = False
+        undo_status_var = getattr(self, "undo_status_var", None)
+        if undo_status_var is not None and undo_status_var.get():
+            self._set_undo_status("", MUTED)
         if self.reset_status_var.get():
             # The reset notice disappears after the next successful comparison.
             self._set_reset_status("", MUTED)
@@ -4007,6 +4130,7 @@ class SortView:
         self._render_pair(result.left, result.right)
         self._render_ranking()
         self._update_controls()
+        self._update_undo_button()
 
     def _update_controls(self) -> None:
         progress = self.session.progress

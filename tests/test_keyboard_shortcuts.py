@@ -25,6 +25,7 @@ class KeyboardShortcutTests(unittest.TestCase):
         self.actions = []
         self.app._vote = lambda choice: self.actions.append(("vote", choice))
         self.app._pause = lambda: self.actions.append(("pause",))
+        self.app._undo = lambda: self.actions.append(("undo",))
         self.app._play = lambda side, position: self.actions.append(
             ("play", side, position)
         )
@@ -39,6 +40,7 @@ class KeyboardShortcutTests(unittest.TestCase):
             "<Right>": ("vote", "right"),
             "<Down>": ("vote", "draw"),
             "<Up>": ("pause",),
+            "<Control-z>": ("undo",),
             "<Shift-Left>": ("play", "left", 0),
             "<Control-Left>": ("play", "left", 60000),
             "<Alt-Left>": ("play_quarter", "left"),
@@ -67,6 +69,7 @@ class KeyboardShortcutTests(unittest.TestCase):
                 "<Right>",
                 "<Down>",
                 "<Up>",
+                "<Control-z>",
                 "<Shift-Left>",
                 "<Shift-Right>",
                 "<Control-Left>",

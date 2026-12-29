@@ -90,3 +90,21 @@ class ComparisonImportResult:
     source_playlists: int = 0
     imported_sources: int = 0
     backup_path: Optional[Path] = None
+
+
+UNDO_OK = "ok"
+UNDO_NO_COMPARISON = "no_comparison"
+UNDO_TOO_OLD = "too_old"
+UNDO_IMPORTED = "imported"
+UNDO_UNAVAILABLE = "unavailable"
+UNDO_STATE_CHANGED = "state_changed"
+
+
+@dataclass(frozen=True)
+class UndoComparisonResult:
+    """Outcome of undoing the latest comparison for a playlist."""
+
+    status: str
+    comparison_id: Optional[int] = None
+    track_a_key: Optional[str] = None
+    track_b_key: Optional[str] = None

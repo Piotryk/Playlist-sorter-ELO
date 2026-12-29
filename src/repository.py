@@ -4,18 +4,25 @@ import functools
 import json
 import sqlite3
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
-from defaults import INITIAL_RATING
+from defaults import INITIAL_RATING, UNDO_WINDOW_MINUTES
 from elo import EloConfig, EloUpdate, update_ratings
 from models import (
+    UNDO_IMPORTED,
+    UNDO_NO_COMPARISON,
+    UNDO_OK,
+    UNDO_STATE_CHANGED,
+    UNDO_TOO_OLD,
+    UNDO_UNAVAILABLE,
     ComparisonImportResult,
     PlaylistData,
     PlaylistItem,
     Rating,
     SyncResult,
+    UndoComparisonResult,
 )
 from seeding import position_ratings
 
@@ -134,6 +141,17 @@ CREATE TABLE IF NOT EXISTS settings (
 def utc_now_iso() -> str:
     """Return the current UTC timestamp as an ISO-8601 string."""
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _parse_utc(value: Optional[str]) -> datetime:
+    """Parse an ISO-8601 timestamp and normalize it to UTC."""
+    text = str(value or "").strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    parsed = datetime.fromisoformat(text)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
 
 
 def normalize_pair(a: str, b: str) -> Tuple[str, str]:
@@ -903,6 +921,177 @@ class Repository:
                 ),
             )
             return int(cur.lastrowid)
+
+    @_synchronized
+    def undo_last_comparison(
+        self,
+        playlist_id: str,
+        *,
+        now: Optional[str] = None,
+        max_age_minutes: Optional[float] = None,
+    ) -> UndoComparisonResult:
+        """Undo the latest comparison for a playlist in one transaction.
+
+        The comparison must belong to the playlist, must not be imported, must
+        be within the undo window and both tracks must still be active (directly
+        or through a track alias). Ratings and game/win/loss counters are
+        restored from the comparison row, which is then deleted.
+        """
+        row = self.conn.execute(
+            """
+            SELECT id, track_a_key, track_b_key, winner_key,
+                   rating_a_before, rating_b_before,
+                   rating_a_after, rating_b_after, created_at
+            FROM comparisons
+            WHERE playlist_id = ?
+            ORDER BY id DESC
+            LIMIT 1
+            """,
+            (playlist_id,),
+        ).fetchone()
+        if row is None:
+            return UndoComparisonResult(UNDO_NO_COMPARISON)
+        comparison_id = int(row["id"])
+
+        imported = self.conn.execute(
+            "SELECT 1 FROM comparison_imports "
+            "WHERE target_playlist_id = ? AND target_comparison_id = ? LIMIT 1",
+            (playlist_id, comparison_id),
+        ).fetchone()
+        if imported is not None:
+            return UndoComparisonResult(UNDO_IMPORTED)
+
+        try:
+            created_at = _parse_utc(row["created_at"])
+            current_time = _parse_utc(now or utc_now_iso())
+        except (TypeError, ValueError):
+            return UndoComparisonResult(UNDO_TOO_OLD)
+        window_minutes = (
+            UNDO_WINDOW_MINUTES if max_age_minutes is None else max_age_minutes
+        )
+        if current_time - created_at > timedelta(minutes=float(window_minutes)):
+            return UndoComparisonResult(UNDO_TOO_OLD)
+
+        active_keys = {
+            str(item["track_key"])
+            for item in self.conn.execute(
+                "SELECT track_key FROM ratings WHERE playlist_id = ? AND active = 1",
+                (playlist_id,),
+            )
+        }
+        aliases = {
+            str(item["alias_key"]): str(item["canonical_key"])
+            for item in self.conn.execute(
+                "SELECT alias_key, canonical_key FROM track_aliases "
+                "WHERE playlist_id = ?",
+                (playlist_id,),
+            )
+        }
+
+        def resolve_active_key(key) -> Optional[str]:
+            current_key = str(key)
+            seen = set()
+            while current_key not in active_keys:
+                if current_key in seen:
+                    return None
+                seen.add(current_key)
+                next_key = aliases.get(current_key)
+                if not next_key:
+                    return None
+                current_key = next_key
+            return current_key
+
+        track_a_key = resolve_active_key(row["track_a_key"])
+        track_b_key = resolve_active_key(row["track_b_key"])
+        if (
+            track_a_key is None
+            or track_b_key is None
+            or track_a_key == track_b_key
+        ):
+            return UndoComparisonResult(UNDO_UNAVAILABLE)
+
+        states = {}
+        for key in (track_a_key, track_b_key):
+            state = self.conn.execute(
+                "SELECT rating, games, wins, losses FROM ratings "
+                "WHERE playlist_id = ? AND track_key = ?",
+                (playlist_id, key),
+            ).fetchone()
+            if state is None:
+                return UndoComparisonResult(UNDO_UNAVAILABLE)
+            states[key] = state
+
+        if (
+            abs(float(states[track_a_key]["rating"]) - float(row["rating_a_after"]))
+            > 1e-6
+            or abs(float(states[track_b_key]["rating"]) - float(row["rating_b_after"]))
+            > 1e-6
+        ):
+            return UndoComparisonResult(UNDO_STATE_CHANGED)
+
+        winner_key = row["winner_key"]
+        if winner_key is not None and winner_key not in (
+            row["track_a_key"],
+            row["track_b_key"],
+        ):
+            return UndoComparisonResult(UNDO_STATE_CHANGED)
+        a_won = int(winner_key == row["track_a_key"]) if winner_key is not None else 0
+        b_won = int(winner_key == row["track_b_key"]) if winner_key is not None else 0
+        a_lost, b_lost = b_won, a_won
+        state_a = states[track_a_key]
+        state_b = states[track_b_key]
+        if (
+            int(state_a["games"]) < 1
+            or int(state_b["games"]) < 1
+            or int(state_a["wins"]) < a_won
+            or int(state_a["losses"]) < a_lost
+            or int(state_b["wins"]) < b_won
+            or int(state_b["losses"]) < b_lost
+        ):
+            return UndoComparisonResult(UNDO_STATE_CHANGED)
+
+        with self.conn:
+            self.conn.execute(
+                """
+                UPDATE ratings
+                SET rating = ?, games = games - 1, wins = wins - ?, losses = losses - ?
+                WHERE playlist_id = ? AND track_key = ?
+                """,
+                (
+                    float(row["rating_a_before"]),
+                    a_won,
+                    a_lost,
+                    playlist_id,
+                    track_a_key,
+                ),
+            )
+            self.conn.execute(
+                """
+                UPDATE ratings
+                SET rating = ?, games = games - 1, wins = wins - ?, losses = losses - ?
+                WHERE playlist_id = ? AND track_key = ?
+                """,
+                (
+                    float(row["rating_b_before"]),
+                    b_won,
+                    b_lost,
+                    playlist_id,
+                    track_b_key,
+                ),
+            )
+            deleted = self.conn.execute(
+                "DELETE FROM comparisons WHERE id = ? AND playlist_id = ?",
+                (comparison_id, playlist_id),
+            )
+            if deleted.rowcount != 1:
+                raise RuntimeError("Could not delete the comparison to undo")
+
+        return UndoComparisonResult(
+            UNDO_OK,
+            comparison_id=comparison_id,
+            track_a_key=track_a_key,
+            track_b_key=track_b_key,
+        )
 
     @_synchronized
     def get_pair_counts(

@@ -15,7 +15,7 @@ from matcher import (
     choose_pair,
     get_matchmaking_method,
 )
-from models import Rating
+from models import UNDO_OK, Rating, UndoComparisonResult
 from repository import Repository
 
 
@@ -223,6 +223,35 @@ class SortSession:
         by_key = {t.track_key: t for t in self._tracks}
         self.left = by_key[pair[0]]
         self.right = by_key[pair[1]]
+
+    def undo_last_vote(
+        self,
+        *,
+        now: Optional[str] = None,
+        max_age_minutes: Optional[float] = None,
+    ) -> UndoComparisonResult:
+        """Undo the latest comparison, restoring the pair, ratings and progress.
+
+        The mini-tournament state is only partially rewound: its games-played
+        counter decreases by one (never below zero) while the schedule and
+        history-adjusted order stay as they are.
+        """
+        result = self.repo.undo_last_comparison(
+            self.playlist_id,
+            now=now,
+            max_age_minutes=max_age_minutes,
+        )
+        if result.status != UNDO_OK:
+            return result
+        if self._matchmaking_state.tournament_games_played > 0:
+            self._matchmaking_state.tournament_games_played -= 1
+        self._tracks = self.repo.get_active_tracks(self.playlist_id)
+        self._votes = self.repo.get_comparison_count(self.playlist_id)
+        self.progress = self._compute_progress()
+        by_key = {track.track_key: track for track in self._tracks}
+        self.left = by_key.get(result.track_a_key)
+        self.right = by_key.get(result.track_b_key)
+        return result
 
     def set_matchmaking_method(self, method_key: str) -> bool:
         """Set the method for the next pair; return whether the method changed."""

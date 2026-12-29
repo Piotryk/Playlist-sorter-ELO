@@ -566,6 +566,7 @@ class ShortcutRegistryTests(unittest.TestCase):
         "vote_right": "→",
         "draw": "↓",
         "pause": "↑",
+        "undo": "Ctrl+Z",
         "play_start_left": "Shift+←",
         "play_start_right": "Shift+→",
         "play_minute_left": "Ctrl+←",
@@ -578,6 +579,7 @@ class ShortcutRegistryTests(unittest.TestCase):
         "vote_right": "sort.tip_vote",
         "draw": "sort.tip_draw",
         "pause": "sort.tip_pause",
+        "undo": "sort.tip_undo",
         "play_start_left": "sort.tip_play_start",
         "play_start_right": "sort.tip_play_start",
         "play_minute_left": "sort.tip_play_minute",
@@ -587,7 +589,7 @@ class ShortcutRegistryTests(unittest.TestCase):
     }
 
     def test_registry_matches_expected_displays_and_actions(self):
-        self.assertEqual(len(SORT_SHORTCUTS), 10)
+        self.assertEqual(len(SORT_SHORTCUTS), 11)
         self.assertEqual(
             {shortcut.name for shortcut in SORT_SHORTCUTS},
             set(self.EXPECTED_DISPLAYS),

@@ -32,6 +32,9 @@ DRAW_K_MULTIPLIER = 2.0
 DRAW_MIN_RATING_DIFF = 2
 DRAW_MIN_CHANGE = 1.0
 
+# Undo: the latest comparison can be undone only within this many minutes.
+UNDO_WINDOW_MINUTES = 10
+
 # Lower bound for the initial rating in positional seeding (F9).
 SEED_MIN_RATING = 0.0
 

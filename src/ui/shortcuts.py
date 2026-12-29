@@ -29,6 +29,7 @@ SORT_SHORTCUTS: Tuple[Shortcut, ...] = (
     Shortcut("vote_right", "<Right>", "→", "vote", "right"),
     Shortcut("draw", "<Down>", "↓", "vote", "draw"),
     Shortcut("pause", "<Up>", "↑", "pause"),
+    Shortcut("undo", "<Control-z>", "Ctrl+Z", "undo"),
     Shortcut(
         "play_start_left",
         "<Shift-Left>",

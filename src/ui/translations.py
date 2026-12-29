@@ -214,8 +214,8 @@ _TEXTS = {
     },
     "sort.matchmaking": {"en": "Pairing:", "pl": "Dobór par:"},
     "sort.matchmaking_help": {
-        "en": "Pairing decides which two tracks you compare next:\n• Mini-tournament (default) — a group of up to 8 tracks with the fewest games plays 16 round-robin comparisons, then a new group is drawn.\n• New tracks — the track with the fewest games vs a random opponent.\n• Fewest games — the least-played track vs a similar-rated one, preferring unplayed pairs.\n• Keep one — keeps one random track from the previous pair and draws a new opponent.\n• Random — a pair drawn without ELO or games weights.\n• Focus top/bottom/middle — weights picks toward that part of the ranking (both tracks weighted or one weighted + one random).",
-        "pl": "Dobór par decyduje, które dwa utwory porównasz jako następne:\n• Mini-turniej (domyślny) — skład do 8 utworów z najmniejszą liczbą gier rozgrywa 16 porównań w systemie każdy z każdym, potem losowany jest nowy skład.\n• Nowe utwory — utwór z najmniejszą liczbą gier kontra losowy przeciwnik.\n• Najmniej gier — najmniej grany utwór kontra podobny ratingiem, z preferencją niegranych par.\n• Zachowaj jedno — zostawia losowy utwór z poprzedniej pary i losuje nowego przeciwnika.\n• Losowy — para losowana bez wag ELO i liczby gier.\n• Głównie top/dół/środek — częściej wybiera utwory z danej części rankingu (oba z rozkładu albo jeden z rozkładu + jeden losowy).",
+        "en": "Pairing decides which two tracks you compare next:\n• Mini-tournament (default) — a group of up to 8 tracks with the fewest games plays 16 round-robin comparisons, then a new group is drawn.\n• New tracks — the track with the fewest games vs a random opponent.\n• Fewest games — the least-played track vs a similar-rated one, preferring unplayed pairs.\n• Keep one — keeps one random track from the previous pair and draws a new opponent.\n• Random — a pair drawn without ELO or games weights.\n• Focus top/bottom/middle — weights picks toward that part of the ranking (both tracks weighted or one weighted + one random).\nUndo is not handled well by mini-tournaments: it only decrements the games counter, so pairs after undo may differ from the original run.",
+        "pl": "Dobór par decyduje, które dwa utwory porównasz jako następne:\n• Mini-turniej (domyślny) — skład do 8 utworów z najmniejszą liczbą gier rozgrywa 16 porównań w systemie każdy z każdym, potem losowany jest nowy skład.\n• Nowe utwory — utwór z najmniejszą liczbą gier kontra losowy przeciwnik.\n• Najmniej gier — najmniej grany utwór kontra podobny ratingiem, z preferencją niegranych par.\n• Zachowaj jedno — zostawia losowy utwór z poprzedniej pary i losuje nowego przeciwnika.\n• Losowy — para losowana bez wag ELO i liczby gier.\n• Głównie top/dół/środek — częściej wybiera utwory z danej części rankingu (oba z rozkładu albo jeden z rozkładu + jeden losowy).\nCofanie jest źle znoszone przez mini-turniej: zmniejsza tylko licznik gier, więc kolejne pary po cofnięciu mogą się różnić od pierwotnego przebiegu.",
     },
     "sort.removal_help": {
         "en": "When checked, this track is removed from the Spotify playlist on the next update. Until then it stays active and is shown crossed out in the ranking.",
@@ -267,6 +267,39 @@ _TEXTS = {
     "sort.tip_draw": {
         "en": "Draw — neither track wins ({shortcut})",
         "pl": "Remis — żaden utwór nie wygrywa ({shortcut})",
+    },
+    "sort.undo": {"en": "Undo", "pl": "Cofnij"},
+    "sort.tip_undo": {
+        "en": "Undo the last comparison ({shortcut})",
+        "pl": "Cofnij ostatnie porównanie ({shortcut})",
+    },
+    "sort.undo_success": {
+        "en": "Undid the last comparison.",
+        "pl": "Cofnięto ostatnie porównanie.",
+    },
+    "undo.no_comparison": {
+        "en": "Nothing to undo for this playlist.",
+        "pl": "Brak porównania do cofnięcia na tej playliście.",
+    },
+    "undo.too_old": {
+        "en": "Cannot undo: the last comparison is older than {minutes} minutes.",
+        "pl": "Nie można cofnąć: ostatnie porównanie jest starsze niż {minutes} min.",
+    },
+    "undo.imported": {
+        "en": "Cannot undo: the last comparison was imported from another playlist.",
+        "pl": "Nie można cofnąć: ostatnie porównanie pochodzi z importu z innej playlisty.",
+    },
+    "undo.unavailable": {
+        "en": "Cannot undo: one of the tracks is no longer on this playlist.",
+        "pl": "Nie można cofnąć: jednego z utworów nie ma już na tej playliście.",
+    },
+    "undo.changed": {
+        "en": "Cannot undo: ratings changed after the last comparison.",
+        "pl": "Nie można cofnąć: ratingi zmieniły się po ostatnim porównaniu.",
+    },
+    "undo.unknown": {
+        "en": "Cannot undo the last comparison.",
+        "pl": "Nie można cofnąć ostatniego porównania.",
     },
     "sort.publish": {"en": "Update on Spotify", "pl": "Aktualizuj na Spotify"},
     "sort.tip_publish": {
