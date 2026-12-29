@@ -2,7 +2,7 @@
 
 [Polish version](README%20-%20pl.md)
 
-Playlist ELO sorter helps you organize your Spotify playlist according to your preferences. You compare tracks in pairs, choosing the one you like more. The app builds a ranking (ELO – https://en.wikipedia.org/wiki/Elo_rating_system), which you can then save to Spotify.
+Playlist ELO sorter helps you organize your Spotify playlist according to your preferences. You compare tracks in pairs, choosing the one you like more. The app builds a ranking ([ELO](https://en.wikipedia.org/wiki/Elo_rating_system)), which you can then save to Spotify.
 
 Progress is saved locally after every comparison, so you can stop working and come back to it later.
 
