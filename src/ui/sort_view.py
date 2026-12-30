@@ -104,10 +104,10 @@ CARD_COVER_RESIZE_DELAY_MS = RESIZE_DEBOUNCE_MS
 # Margin for the taskbar/window frame when fitting initial geometry.
 WINDOW_SCREEN_MARGIN_X = 24
 WINDOW_SCREEN_MARGIN_Y = 100
-# Left ranking panel (F6). U15: narrower panel at the cost of earlier title truncation.
-RANKING_CANVAS_WIDTH = 440
+# Left ranking panel
+RANKING_CANVAS_WIDTH = 520
 # Minimum panel width at the minimum window size (fixed columns unchanged).
-RANKING_MIN_CANVAS_WIDTH = 320
+RANKING_MIN_CANVAS_WIDTH = 360
 RANKING_RESIZE_DELAY_MS = RESIZE_DEBOUNCE_MS
 RANKING_ROW_HEIGHT = 28
 RANKING_COVER_SIZE = 16
@@ -162,9 +162,9 @@ RANKING_SEARCH_ROW_BG = "#2a4033"
 NOTICE_LINES = 2
 # Max playback status width in the header: always one line.
 PLAYBACK_STATUS_MAX_PX = 460
-DEFAULT_WINDOW_WIDTH = 1540
+DEFAULT_WINDOW_WIDTH = 1640
 # U15: lower minimum (was 1320); a narrower ranking keeps cards unclipped.
-MIN_WINDOW_WIDTH = 1240
+MIN_WINDOW_WIDTH = 1120
 # Vertical gaps of fixed card rows (without the cover), included in scaling.
 CARD_ELO_BOTTOM_PAD = 3
 CARD_PLAY_ROW_TOP_PAD = 2
