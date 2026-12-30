@@ -30,6 +30,8 @@ from ui.sort_view import (
     format_ranking_elo_parts,
     format_ranking_label,
     format_ranking_position,
+    format_ranking_stats,
+    ranking_draws,
     ranking_elo_color,
     ranking_elo_games_positions,
     ranking_position_change,
@@ -37,7 +39,17 @@ from ui.sort_view import (
     sanitize_title,
 )
 from ui.text_layout import fit_title_lines
-from ui.theme import ACCENT, LOSS, MUTED, TEXT, WARN
+from ui.theme import (
+    ACCENT,
+    LOSS,
+    MUTED,
+    STATS_DRAW_COLOR,
+    STATS_LOSS_COLOR,
+    STATS_WIN_COLOR,
+    TEXT,
+    WARN,
+)
+from ui.translations import tr
 
 # Expected default-width title columns (previously module constants in sort_view).
 DEFAULT_RANKING_TEXT_MAX_WIDTH = (
@@ -45,6 +57,8 @@ DEFAULT_RANKING_TEXT_MAX_WIDTH = (
     - RANKING_TEXT_X
     - RANKING_ELO_WIDTH
     - RANKING_ELO_GAP
+    - RANKING_ELO_GAMES_GAP
+    - RANKING_GAMES_WIDTH
     - RANKING_PADDING_X
 )
 PRESORTED_RANKING_TEXT_MAX_WIDTH = (
@@ -52,6 +66,8 @@ PRESORTED_RANKING_TEXT_MAX_WIDTH = (
     - RANKING_PRESORTED_TEXT_X
     - RANKING_ELO_WIDTH
     - RANKING_ELO_GAP
+    - RANKING_ELO_GAMES_GAP
+    - RANKING_GAMES_WIDTH
     - RANKING_PADDING_X
 )
 
@@ -97,25 +113,31 @@ def make_track(
 
 
 class RankingRenderTest(unittest.TestCase):
-    def test_ranking_elo_and_games_positions_keep_fixed_spacing(self):
+    def test_ranking_elo_and_stats_positions_keep_fixed_spacing(self):
         def measure(text):
-            return len(text) * 8
+            return len(text) * 6
 
-        elo_left_1, elo_right_1, games_left_1, games_right_1 = (
-            ranking_elo_games_positions("1520", "(1)", measure)
+        stats_1 = "(5 - 2|1|2)"
+        stats_2 = "(10 - 10|10|10)"
+        elo_left_1, elo_right_1, stats_left_1, stats_right_1 = (
+            ranking_elo_games_positions("1520", stats_1, measure)
         )
-        elo_left_2, elo_right_2, games_left_2, games_right_2 = (
-            ranking_elo_games_positions("1520", "(10)", measure)
+        elo_left_2, elo_right_2, stats_left_2, stats_right_2 = (
+            ranking_elo_games_positions("1520", stats_2, measure)
         )
 
-        # Changing the number of digits in games does not move ELO or the games column start.
+        # Changing the number of digits in stats does not move ELO or the column start.
         self.assertEqual(elo_left_1, elo_left_2)
         self.assertEqual(elo_right_1, elo_right_2)
-        self.assertEqual(games_left_1, games_left_2)
-        self.assertEqual(games_left_1 - elo_right_1, RANKING_ELO_GAMES_GAP)
-        self.assertEqual(games_right_2 - games_left_2, 32)
+        self.assertEqual(stats_left_1, stats_left_2)
+        self.assertEqual(stats_left_1 - elo_right_1, RANKING_ELO_GAMES_GAP)
+        self.assertEqual(stats_right_2 - stats_left_2, len(stats_2) * 6)
         self.assertEqual(
-            games_left_1 + RANKING_GAMES_WIDTH,
+            stats_left_1 + RANKING_GAMES_WIDTH,
+            RANKING_CANVAS_WIDTH - RANKING_PADDING_X,
+        )
+        self.assertLessEqual(
+            stats_right_2,
             RANKING_CANVAS_WIDTH - RANKING_PADDING_X,
         )
 
@@ -209,17 +231,22 @@ class RankingRenderTest(unittest.TestCase):
         SortView._render_ranking(view)
 
         elo_x = {}
-        games_x = {}
+        stats_left_x = {}
         for call in canvas.create_text.call_args_list:
             tags = call.kwargs.get("tags") or ()
             key = next((tag[4:] for tag in tags if tag.startswith("key:")), None)
             if "ranking_elo" in tags:
                 elo_x[key] = call.args[0]
-            elif "ranking_games" in tags:
-                games_x[key] = call.args[0]
+            elif (
+                "ranking_stats" in tags
+                and call.kwargs.get("text") == "("
+            ):
+                stats_left_x[key] = call.args[0]
         self.assertEqual(elo_x["A"], elo_x["B"])
-        self.assertEqual(games_x["A"], games_x["B"])
-        self.assertEqual(games_x["A"] - elo_x["A"], RANKING_ELO_GAMES_GAP)
+        self.assertEqual(stats_left_x["A"], stats_left_x["B"])
+        self.assertEqual(
+            stats_left_x["A"] - elo_x["A"], RANKING_ELO_GAMES_GAP
+        )
 
     def test_presorted_ranking_renders_change_column_and_aligned_selection(self):
         long_track = Rating(
@@ -374,18 +401,22 @@ class RankingRenderTest(unittest.TestCase):
         def measure(text):
             return len(text) * 8
 
-        elo_left, elo_right, games_left, games_right = (
+        def stats_measure(text):
+            return len(text) * 6
+
+        stats_text = "(10 - 10|10|10)"
+        elo_left, elo_right, stats_left, stats_right = (
             ranking_elo_games_positions(
-                "1520", "(10)", measure, canvas_width=narrow_width
+                "1520", stats_text, stats_measure, canvas_width=narrow_width
             )
         )
         self.assertEqual(
-            games_left + RANKING_GAMES_WIDTH,
+            stats_left + RANKING_GAMES_WIDTH,
             narrow_width - RANKING_PADDING_X,
         )
-        self.assertEqual(games_left - elo_right, RANKING_ELO_GAMES_GAP)
+        self.assertEqual(stats_left - elo_right, RANKING_ELO_GAMES_GAP)
         self.assertGreater(elo_left, RANKING_TEXT_X + narrow_text)
-        self.assertLessEqual(games_right, narrow_width - RANKING_PADDING_X)
+        self.assertLessEqual(stats_right, narrow_width - RANKING_PADDING_X)
 
     def test_narrow_ranking_render_truncates_title_and_keeps_elo_and_selection_inside(self):
         narrow_width = RANKING_MIN_CANVAS_WIDTH
@@ -439,7 +470,7 @@ class RankingRenderTest(unittest.TestCase):
 
         label_text = {}
         elo_x = {}
-        games_x = {}
+        stats_left_x = {}
         for call in canvas.create_text.call_args_list:
             tags = call.kwargs.get("tags") or ()
             key = next((tag[4:] for tag in tags if tag.startswith("key:")), None)
@@ -447,32 +478,52 @@ class RankingRenderTest(unittest.TestCase):
                 label_text[key] = call.kwargs["text"]
             elif "ranking_elo" in tags:
                 elo_x[key] = call.args[0]
-            elif "ranking_games" in tags:
-                games_x[key] = call.args[0]
+            elif (
+                "ranking_stats" in tags
+                and call.kwargs.get("text") == "("
+            ):
+                stats_left_x[key] = call.args[0]
 
         max_text = ranking_text_max_width(narrow_width, False)
         fitted = label_text["A"]
         self.assertTrue(fitted.endswith("…"))
         self.assertLessEqual(font.measure(fitted), max_text)
-        self.assertEqual(
-            games_x["A"], narrow_width - RANKING_PADDING_X - RANKING_GAMES_WIDTH
+        expected_stats_left = (
+            narrow_width - RANKING_PADDING_X - RANKING_GAMES_WIDTH
         )
-        self.assertEqual(games_x["A"] - elo_x["A"], RANKING_ELO_GAMES_GAP)
+        self.assertEqual(stats_left_x["A"], expected_stats_left)
+        self.assertEqual(stats_left_x["A"] - elo_x["A"], RANKING_ELO_GAMES_GAP)
         self.assertEqual(view._ranking_copy_rows[0]["label_x"], RANKING_TEXT_X)
+        self.assertEqual(
+            view._ranking_copy_rows[0]["stats"],
+            "(10 - 0|10|0)",
+        )
 
         header_canvas = view.ranking_header_canvas
         header_calls = {
             call.kwargs.get("tags")[1]: call
             for call in header_canvas.create_text.call_args_list
         }
-        games_left_x = narrow_width - RANKING_PADDING_X - RANKING_GAMES_WIDTH
+        elo_right_x = expected_stats_left - RANKING_ELO_GAMES_GAP
         self.assertEqual(
-            header_calls["ranking_elo_header"].args[0],
-            games_left_x - RANKING_ELO_GAMES_GAP / 2,
+            header_calls["ranking_elo_header"].args[0], elo_right_x
         )
         self.assertEqual(
-            header_calls["ranking_elo_header"].kwargs.get("anchor"),
-            "center",
+            header_calls["ranking_elo_header"].kwargs.get("anchor"), "e"
+        )
+        self.assertEqual(
+            header_calls["ranking_elo_header"].kwargs.get("text"),
+            tr("ranking.elo", "pl"),
+        )
+        self.assertEqual(
+            header_calls["ranking_stats_header"].args[0], expected_stats_left
+        )
+        self.assertEqual(
+            header_calls["ranking_stats_header"].kwargs.get("anchor"), "w"
+        )
+        self.assertEqual(
+            header_calls["ranking_stats_header"].kwargs.get("text"),
+            tr("ranking.elo_stats", "pl"),
         )
 
         view._ranking_selection_start = (0, 0)
@@ -822,14 +873,92 @@ class RankingDisplayHelpersTest(unittest.TestCase):
         self.assertEqual(format_elo(-0.4), "0")
         self.assertEqual(format_elo(-12.6), "-13")
 
-    def test_ranking_elo_includes_comparison_count(self):
-        self.assertEqual(format_ranking_elo(make_track(1520.0, games=1)), "1520 (1)")
-        self.assertEqual(format_ranking_elo(make_track(1500.0, games=0)), "1500 (0)")
+    def test_ranking_elo_includes_full_record(self):
+        self.assertEqual(
+            format_ranking_elo(make_track(1520.0, games=1)),
+            "1520 (1 - 0|1|0)",
+        )
+        self.assertEqual(
+            format_ranking_elo(make_track(1500.0, games=0)),
+            "1500 (0 - 0|0|0)",
+        )
+        with_draws = Rating(
+            **{
+                **make_track(1520.0, games=10, wins=4).__dict__,
+                "losses": 3,
+            }
+        )
+        self.assertEqual(ranking_draws(with_draws), 3)
+        self.assertEqual(format_ranking_stats(with_draws), "(10 - 4|3|3)")
 
     def test_ranking_elo_and_game_count_are_formatted_separately(self):
         self.assertEqual(
             format_ranking_elo_parts(make_track(1520.0, games=1)),
             ("1520", "(1)"),
+        )
+
+    def test_ranking_row_renders_colored_stats_segments(self):
+        track = make_track(1520.0, games=10, wins=4, rating_key="A")
+        track = Rating(**{**track.__dict__, "losses": 3})
+        canvas = Mock()
+        canvas.yview.return_value = (0.0, 1.0)
+        canvas.winfo_height.return_value = 400
+        font = Mock()
+        font.measure.side_effect = lambda text: len(text) * 8
+        repo = SimpleNamespace(
+            get_ranked_tracks=Mock(return_value=[track]),
+            get_playlist_rating_mode=Mock(return_value="default"),
+        )
+        view = object.__new__(SortView)
+        view.ranking_canvas = canvas
+        view.ranking_header_canvas = Mock()
+        view.language = "pl"
+        view._ranking_tracks = []
+        view._ranking_copy_rows = []
+        view._ranking_selection_start = None
+        view._ranking_selection_end = None
+        view._ranking_highlights = {}
+        view._ranking_photo_items = {}
+        view._ranking_font = font
+        view._ranking_elo_font = font
+        view._ranking_change_font = font
+        view._small_font = font
+        view._mini_photos = {}
+        view._mini_placeholder_photo = Mock(return_value=object())
+        view._queue_mini_cover = Mock()
+        view._update_ranking_scrollregion = Mock()
+        view.session = SimpleNamespace(
+            repo=repo,
+            playlist_id="PL",
+            left=None,
+            right=None,
+            elo_config=SimpleNamespace(initial_rating=1500.0),
+        )
+
+        SortView._render_ranking(view)
+
+        texts = {}
+        for call in canvas.create_text.call_args_list:
+            tags = call.kwargs.get("tags") or ()
+            if "ranking_stats" not in tags:
+                continue
+            role = next(
+                (tag for tag in tags if tag.startswith("ranking_") and tag != "ranking_stats"),
+                None,
+            )
+            texts.setdefault(role, []).append(
+                (call.kwargs["text"], call.kwargs["fill"])
+            )
+        self.assertEqual(texts["ranking_games"], [("10", TEXT)])
+        self.assertEqual(texts["ranking_wins"], [("4", STATS_WIN_COLOR)])
+        self.assertEqual(texts["ranking_losses"], [("3", STATS_LOSS_COLOR)])
+        self.assertEqual(texts["ranking_draws"], [("3", STATS_DRAW_COLOR)])
+        self.assertEqual(
+            [text for text, _ in texts["ranking_stats_sep"]],
+            ["(", " - ", "|", "|", ")"],
+        )
+        self.assertEqual(
+            view._ranking_copy_rows[0]["stats"], "(10 - 4|3|3)"
         )
 
     def test_elo_colors_default_neutral_and_highlights(self):

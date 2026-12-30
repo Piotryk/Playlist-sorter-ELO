@@ -5,7 +5,7 @@ so starting values and thresholds are not duplicated in code.
 """
 
 INITIAL_RATING = 1500.0
-MIN_GAMES = 10
+MIN_GAMES = 20
 
 # "From 1/4" playback: start at this percentage of track length (floor ms).
 PLAY_QUARTER_START_PERCENT = 27
@@ -31,13 +31,13 @@ FOCUS_BAND_SHARE = 0.8
 K_YOUNG = 40.0
 K_MID = 20.0
 K_OLD = 10.0
-YOUNG_UNTIL = 20
-MID_UNTIL = 40
+YOUNG_UNTIL = 15
+MID_UNTIL = 30
 
 # Draws: effective K = K(games) * DRAW_K_MULTIPLIER. When the difference
 # of rounded ratings (as shown in the UI) is >= DRAW_MIN_RATING_DIFF,
 # each side changes by at least DRAW_MIN_CHANGE points (preserving sign).
-DRAW_K_MULTIPLIER = 2.0
+DRAW_K_MULTIPLIER = 1.5
 DRAW_MIN_RATING_DIFF = 2
 DRAW_MIN_CHANGE = 1.0
 

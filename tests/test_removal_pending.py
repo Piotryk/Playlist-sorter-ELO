@@ -204,6 +204,10 @@ class RemovalPendingMarkTests(unittest.TestCase):
             loser_key=None,
             winner_name=None,
             loser_name=None,
+            winner_rating_before=1500.0,
+            winner_rating_after=1500.0,
+            loser_rating_before=1500.0,
+            loser_rating_after=1500.0,
             left=left,
             right=right,
         )

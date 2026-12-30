@@ -70,7 +70,7 @@ Each card shows the current ELO and the number of games under the title and dura
 
 The progress bar shows how many tracks have reached the minimum number of comparisons (10 by default). Once the threshold is reached, the **Ready to sort!** status appears — you can keep comparing to refine the results. The percentage only grows until every track reaches the threshold.
 
-The **ELO ranking** panel on the left shows the current order that will be saved to Spotify. The colors mean: green — winner of the last comparison, red — loser, yellow — track with no comparisons, neutral — the rest. In **Pre-sorted** mode, the ranking also shows the position change relative to the start: `+N` (moved up, green), `-N` (moved down, red), `0` (unchanged).
+The **ELO ranking** panel on the left shows the current order that will be saved to Spotify. The colors mean: green — winner of the last comparison, red — loser, yellow — track with no comparisons, neutral — the rest. Each track shows its full record `ELO (games - W|L|D)`, e.g. `1520 (10 - 4|3|3)` — wins are green, losses red, and draws yellow. In **Pre-sorted** mode, the ranking also shows the position change relative to the start: `+N` (moved up, green), `-N` (moved down, red), `0` (unchanged).
 
 In the ranking panel header there is a **Search tracks** field. Type part of the artist or title (case-insensitive, with Polish characters supported) and press `Enter` to go to the next match; `Shift+Enter` goes to the previous one. Changing the text clears the highlight, and no matches are indicated by a red field border. When the cursor is in the search field, arrows and other shortcuts edit the text and do not vote, draw, or play.
 

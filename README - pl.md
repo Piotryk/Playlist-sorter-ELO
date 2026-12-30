@@ -70,7 +70,7 @@ Na każdej karcie pod nazwą i czasem trwania widać aktualne ELO i liczbę gier
 
 Pasek postępu pokazuje, ile utworów osiągnęło minimalną liczbę porównań (domyślnie 10). Po osiągnięciu progu pojawia się status **Gotowe do sortowania** — nadal możesz porównywać dalej, aby doprecyzować wyniki. Procent rośnie tylko do osiągnięcia progu przez każdy utwór.
 
-Panel **Ranking ELO** po lewej pokazuje aktualną kolejność, która zostanie zapisana na Spotify. Kolory oznaczają: zielony — zwycięzca ostatniego porównania, czerwony — przegrany, żółty — utwór bez porównań, neutralny — pozostałe. W trybie **Wstępnie posortowana** w rankingu widać też zmianę pozycji względem początku: `+N` (awans, zielony), `-N` (spadek, czerwony), `0` (bez zmian).
+Panel **Ranking ELO** po lewej pokazuje aktualną kolejność, która zostanie zapisana na Spotify. Kolory oznaczają: zielony — zwycięzca ostatniego porównania, czerwony — przegrany, żółty — utwór bez porównań, neutralny — pozostałe. Przy każdym utworze widać pełny rekord `ELO (gry - W|L|D)`, np. `1520 (10 - 4|3|3)` — zwycięstwa są zielone, porażki czerwone, a remisy żółte. W trybie **Wstępnie posortowana** w rankingu widać też zmianę pozycji względem początku: `+N` (awans, zielony), `-N` (spadek, czerwony), `0` (bez zmian).
 
 W nagłówku panelu rankingu znajduje się pole **Szukaj w utworach**. Wpisz fragment wykonawcy lub tytułu (bez względu na wielkość liter i z polskimi znakami) i naciśnij `Enter`, aby przejść do następnego trafienia; `Shift+Enter` przechodzi do poprzedniego. Zmiana tekstu czyści podświetlenie, a brak trafień zaznacza czerwona ramka pola. Gdy kursor jest w polu wyszukiwania, strzałki i inne skróty służą do edycji tekstu i nie wywołują głosowania, remisu ani odtwarzania.
 

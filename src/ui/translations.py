@@ -359,7 +359,11 @@ _TEXTS = {
     },
     "ranking.position": {"en": "No.", "pl": "Nr"},
     "ranking.track": {"en": "Track", "pl": "Utwór"},
-    "ranking.elo_games": {"en": "ELO (games)", "pl": "ELO (gry)"},
+    "ranking.elo": {"en": "ELO", "pl": "ELO"},
+    "ranking.elo_stats": {
+        "en": "(Games - W|L|D)",
+        "pl": "(Gry - W|L|D)",
+    },
     "ranking.empty": {
         "en": "There are no tracks in this playlist.",
         "pl": "Brak utworów na playliście.",
@@ -529,7 +533,7 @@ _TEXTS = {
     "status.reset.initial": {"en": " after starting at {rating} ELO. Database backup: {backup}", "pl": " po {rating} ELO. Kopia bazy: {backup}"},
     "status.reset.positional": {"en": " using starting playlist order ({top}–{bottom} ELO). Database backup: {backup}", "pl": " wg kolejności startowej ({top}–{bottom} ELO). Kopia bazy: {backup}"},
     "status.reset.positional_empty": {"en": " using starting playlist order. Database backup: {backup}", "pl": " wg kolejności startowej. Kopia bazy: {backup}"},
-    "status.last_draw": {"en": "Last comparison: draw — {left} • {right}", "pl": "Ostatnie porównanie: remis — {left} • {right}"},
+    "status.last_draw": {"en": "Last comparison: draw — {left} ({left_before} → {left_after}) • {right} ({right_before} → {right_after})", "pl": "Ostatnie porównanie: remis — {left} ({left_before} → {left_after}) • {right} ({right_before} → {right_after})"},
     "status.last_vote": {"en": "Last choice: {winner} wins ({winner_before} → {winner_after} ELO) • {loser} loses ({loser_before} → {loser_after} ELO)", "pl": "Ostatni wybór: wygrywa {winner} ({winner_before} → {winner_after} ELO) • przegrywa {loser} ({loser_before} → {loser_after} ELO)"},
     "status.startup_title": {"en": "Playlist ELO sorter — startup error", "pl": "Playlist ELO sorter — błąd startu"},
     "status.startup_import_error": {"en": "Could not load configuration or modules:\n{detail}", "pl": "Nie udało się załadować konfiguracji lub modułów:\n{detail}"},

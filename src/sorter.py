@@ -309,9 +309,10 @@ class SortSession:
             self._matchmaking_state.tournament_games_played += 1
         self._advance_pair(exclude_pair=played_pair)
 
-        if winner_is_a is None:
+        if winner_is_a is None: # in case of a draw: winner is always left. Only used to show points
             winner_name = loser_name = None
-            winner_before = winner_after = loser_before = loser_after = None
+            winner_before, winner_after = left_before.rating, update.rating_a
+            loser_before, loser_after = right_before.rating, update.rating_b
         elif winner_is_a:
             winner_name = left_before.name
             loser_name = right_before.name

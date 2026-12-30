@@ -76,6 +76,9 @@ from ui.theme import (
     LOSS,
     MUTED,
     PANEL_BG,
+    STATS_DRAW_COLOR,
+    STATS_LOSS_COLOR,
+    STATS_WIN_COLOR,
     TEXT,
     WARN,
 )
@@ -110,10 +113,10 @@ RANKING_ROW_HEIGHT = 28
 RANKING_COVER_SIZE = 16
 RANKING_PADDING_X = 10
 RANKING_COVER_GAP = 8
-RANKING_ELO_WIDTH = 82
+RANKING_ELO_WIDTH = 40
 RANKING_ELO_GAP = 8
-# Fixed games column: changing (1) to (10) does not move ELO or the gap.
-RANKING_GAMES_WIDTH = 44
+# Fixed record column "(games - W|L|D)": fits 2-digit values and both header locales.
+RANKING_GAMES_WIDTH = 96
 RANKING_ELO_GAMES_GAP = 8
 RANKING_HEADER_HEIGHT = 24
 # F15: position number is shown in both modes; position change only in "Pre-sorted".
@@ -397,15 +400,27 @@ def ranking_search_text(track, language: str = "pl") -> str:
     return normalize_search_text(" ".join(parts))
 
 
+def ranking_draws(track) -> int:
+    """Number of draw games (games minus wins and losses)."""
+    return max(0, int(track.games) - int(track.wins) - int(track.losses))
+
+
+def format_ranking_stats(track) -> str:
+    """Ranking record: '(games - wins|losses|draws)'."""
+    return (
+        f"({int(track.games)} - {int(track.wins)}|"
+        f"{int(track.losses)}|{ranking_draws(track)})"
+    )
+
+
 def format_ranking_elo(track) -> str:
-    """Track ELO and comparison count."""
-    elo, games = format_ranking_elo_parts(track)
-    return f"{elo} {games}"
+    """Track ELO with the full ranking record."""
+    return f"{format_elo(track.rating)} {format_ranking_stats(track)}"
 
 
-def format_ranking_copy_row(label: str, elo_text: str, games_text: str) -> str:
+def format_ranking_copy_row(label: str, elo_text: str, stats_text: str) -> str:
     """Complete visible ranking row in a tab-separated clipboard format."""
-    return f"{label}\t{elo_text} {games_text}"
+    return f"{label}\t{elo_text} {stats_text}"
 
 
 def selected_ranking_text(rows: List[dict], start, end) -> str:
@@ -438,40 +453,40 @@ def format_sync_changes(sync, language: str = "en") -> str:
 
 
 def format_ranking_elo_parts(track) -> Tuple[str, str]:
-    """Split ELO and games count so they can be colored independently."""
+    """Split ELO and games count for the comparison card."""
     return format_elo(track.rating), f"({int(track.games)})"
 
 
 def ranking_text_max_width(canvas_width: int, presorted: bool = False) -> int:
     """Width of the ranking title column at the given panel width."""
     text_x = RANKING_PRESORTED_TEXT_X if presorted else RANKING_TEXT_X
+    stats_left_x = int(canvas_width) - RANKING_PADDING_X - RANKING_GAMES_WIDTH
+    elo_right_x = stats_left_x - RANKING_ELO_GAMES_GAP
     return max(
         0,
-        int(canvas_width)
-        - text_x
+        elo_right_x
         - RANKING_ELO_WIDTH
         - RANKING_ELO_GAP
-        - RANKING_PADDING_X,
+        - text_x,
     )
 
 
 def ranking_elo_games_positions(
     elo_text: str,
-    games_text: str,
+    stats_text: str,
     measure,
     canvas_width: int = RANKING_CANVAS_WIDTH,
 ) -> Tuple[float, float, float, float]:
-    """Fixed positions of ELO and games count in a ranking row.
+    """Fixed positions of ELO and the record in a ranking row.
 
-    ELO is right-aligned in a fixed column, and the games count starts after a
-    fixed gap from it (left-aligned), so changing the number of digits in the
-    count does not move ELO or the gap between them.
+    ELO is right-aligned in a fixed column; the record starts in a fixed,
+    left-aligned column after a fixed gap, so digit changes do not move ELO.
     """
-    games_left_x = int(canvas_width) - RANKING_PADDING_X - RANKING_GAMES_WIDTH
-    elo_right_x = games_left_x - RANKING_ELO_GAMES_GAP
+    stats_left_x = int(canvas_width) - RANKING_PADDING_X - RANKING_GAMES_WIDTH
+    elo_right_x = stats_left_x - RANKING_ELO_GAMES_GAP
     elo_left_x = elo_right_x - measure(elo_text)
-    games_right_x = games_left_x + measure(games_text)
-    return elo_left_x, elo_right_x, games_left_x, games_right_x
+    stats_right_x = stats_left_x + measure(stats_text)
+    return elo_left_x, elo_right_x, stats_left_x, stats_right_x
 
 
 def format_ranking_position(position: int) -> str:
@@ -2228,15 +2243,20 @@ class SortView(SearchEntryMixin):
                 initial_rating,
                 self._ranking_highlights.get(track.track_key),
             )
-            elo_text, games_text = format_ranking_elo_parts(track)
+            elo_text = format_elo(track.rating)
+            stats_text = format_ranking_stats(track)
+            games_text = str(int(track.games))
+            wins_text = str(int(track.wins))
+            losses_text = str(int(track.losses))
+            draws_text = str(ranking_draws(track))
             (
                 elo_left_x,
                 elo_right_x,
-                games_left_x,
-                games_right_x,
+                stats_left_x,
+                stats_right_x,
             ) = ranking_elo_games_positions(
                 elo_text,
-                games_text,
+                stats_text,
                 self._ranking_elo_font.measure,
                 canvas_width=canvas_width,
             )
@@ -2244,28 +2264,45 @@ class SortView(SearchEntryMixin):
             self._ranking_copy_rows.append(
                 {
                     "text": format_ranking_copy_row(
-                        fitted_label, elo_text, games_text
+                        fitted_label, elo_text, stats_text
                     ),
                     "label": fitted_label,
                     "elo": elo_text,
-                    "games": games_text,
+                    "stats": stats_text,
                     "label_x": text_x,
                     "label_right_x": label_right_x,
                     "elo_left_x": elo_left_x,
                     "elo_right_x": elo_right_x,
-                    "games_left_x": games_left_x,
-                    "games_right_x": games_right_x,
+                    "stats_left_x": stats_left_x,
+                    "stats_right_x": stats_right_x,
                 }
             )
-            canvas.create_text(
-                games_left_x,
-                center_y,
-                anchor="w",
-                text=games_text,
-                font=self._ranking_elo_font,
-                fill=TEXT,
-                tags=("ranking_games", f"key:{track.track_key}"),
-            )
+            cursor_x = stats_left_x
+            for segment_text, segment_color, segment_tag in (
+                ("(", MUTED, "ranking_stats_sep"),
+                (games_text, TEXT, "ranking_games"),
+                (" - ", MUTED, "ranking_stats_sep"),
+                (wins_text, STATS_WIN_COLOR, "ranking_wins"),
+                ("|", MUTED, "ranking_stats_sep"),
+                (losses_text, STATS_LOSS_COLOR, "ranking_losses"),
+                ("|", MUTED, "ranking_stats_sep"),
+                (draws_text, STATS_DRAW_COLOR, "ranking_draws"),
+                (")", MUTED, "ranking_stats_sep"),
+            ):
+                canvas.create_text(
+                    cursor_x,
+                    center_y,
+                    anchor="w",
+                    text=segment_text,
+                    font=self._ranking_elo_font,
+                    fill=segment_color,
+                    tags=(
+                        "ranking_stats",
+                        segment_tag,
+                        f"key:{track.track_key}",
+                    ),
+                )
+                cursor_x += self._ranking_elo_font.measure(segment_text)
             canvas.create_text(
                 elo_right_x,
                 center_y,
@@ -2306,7 +2343,7 @@ class SortView(SearchEntryMixin):
         row = self._ranking_copy_rows[row_index]
         label = row["label"]
         elo = row["elo"]
-        games = row["games"]
+        stats = row["stats"]
         if x <= row["label_right_x"]:
             offset = self._ranking_text_offset(label, x, row["label_x"])
         elif x < row["elo_left_x"]:
@@ -2315,14 +2352,14 @@ class SortView(SearchEntryMixin):
             offset = len(label) + 1 + self._ranking_text_offset(
                 elo, x, row["elo_left_x"]
             )
-        elif x < row["games_left_x"]:
+        elif x < row["stats_left_x"]:
             offset = len(label) + len(elo) + 2
-        elif x <= row["games_right_x"]:
+        elif x <= row["stats_right_x"]:
             offset = (
                 len(label)
                 + len(elo)
                 + 2
-                + self._ranking_text_offset(games, x, row["games_left_x"])
+                + self._ranking_text_offset(stats, x, row["stats_left_x"])
             )
         else:
             offset = len(row["text"])
@@ -2410,18 +2447,27 @@ class SortView(SearchEntryMixin):
             fill=MUTED,
             tags=("ranking_header", "ranking_track_header"),
         )
-        # Center the header over the actual ELO/games value block: ELO right edge
-        # sits at `games_left_x - gap`, games start at `games_left_x`.
-        games_left_x = canvas_width - RANKING_PADDING_X - RANKING_GAMES_WIDTH
-        elo_games_center_x = games_left_x - RANKING_ELO_GAMES_GAP / 2
+        # Split header aligned with the row columns: ELO right-aligned over its
+        # values, record header left-aligned over the fixed stats column.
+        stats_left_x = canvas_width - RANKING_PADDING_X - RANKING_GAMES_WIDTH
+        elo_right_x = stats_left_x - RANKING_ELO_GAMES_GAP
         canvas.create_text(
-            elo_games_center_x,
+            elo_right_x,
             center_y,
-            anchor="center",
-            text=tr("ranking.elo_games", self.language).strip(),
+            anchor="e",
+            text=tr("ranking.elo", self.language),
             font=self._small_font,
             fill=MUTED,
             tags=("ranking_header", "ranking_elo_header"),
+        )
+        canvas.create_text(
+            stats_left_x,
+            center_y,
+            anchor="w",
+            text=tr("ranking.elo_stats", self.language),
+            font=self._small_font,
+            fill=MUTED,
+            tags=("ranking_header", "ranking_stats_header"),
         )
 
     def _bind_events(self) -> None:
@@ -3803,6 +3849,10 @@ class SortView(SearchEntryMixin):
                     self.language,
                     left=left_track.name,
                     right=right_track.name,
+                    left_before=format_elo(result.winner_rating_before),
+                    left_after=format_elo(result.winner_rating_after),
+                    right_before=format_elo(result.loser_rating_before),
+                    right_after=format_elo(result.loser_rating_after),
                 )
             )
         else:

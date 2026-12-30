@@ -63,11 +63,18 @@ class EloTest(unittest.TestCase):
 
     def test_draw_uses_each_player_k_factor(self):
         update = update_ratings(1600, 0, 1400, 40, winner_is_a=None, config=self.config)
+        multiplier = self.config.draw_k_multiplier
+        k_a = k_factor(0, self.config) * multiplier
+        k_b = k_factor(40, self.config) * multiplier
 
-        self.assertEqual(update.k_a, 80.0)
-        self.assertEqual(update.k_b, 20.0)
-        self.assertAlmostEqual(update.rating_a - 1600, 80.0 * (0.5 - update.expected_a))
-        self.assertAlmostEqual(update.rating_b - 1400, 20.0 * (0.5 - update.expected_b))
+        self.assertEqual(update.k_a, k_a)
+        self.assertEqual(update.k_b, k_b)
+        self.assertAlmostEqual(
+            update.rating_a - 1600, k_a * (0.5 - update.expected_a)
+        )
+        self.assertAlmostEqual(
+            update.rating_b - 1400, k_b * (0.5 - update.expected_b)
+        )
 
     def test_draw_k_multiplier_scales_only_draws(self):
         plain_cfg = EloConfig(draw_k_multiplier=1.0)
@@ -91,11 +98,12 @@ class EloTest(unittest.TestCase):
 
     def test_draw_with_equal_ratings_does_not_change_rating(self):
         update = update_ratings(1500, 0, 1500, 0, None, self.config)
+        expected_k = k_factor(0, self.config) * self.config.draw_k_multiplier
 
         self.assertEqual(update.rating_a, 1500.0)
         self.assertEqual(update.rating_b, 1500.0)
-        self.assertEqual(update.k_a, 80.0)
-        self.assertEqual(update.k_b, 80.0)
+        self.assertEqual(update.k_a, expected_k)
+        self.assertEqual(update.k_b, expected_k)
 
     def test_draw_rounded_diff_two_enforces_one_point_change(self):
         update = update_ratings(1500, 0, 1502, 0, None, self.config)

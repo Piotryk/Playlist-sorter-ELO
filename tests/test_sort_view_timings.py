@@ -234,7 +234,15 @@ class VoteDebounceTimingTests(unittest.TestCase):
         }
         left = SimpleNamespace(track_key="A", name="Left", marked_for_removal=False)
         right = SimpleNamespace(track_key="B", name="Right", marked_for_removal=False)
-        result = SimpleNamespace(is_draw=True, left=left, right=right)
+        result = SimpleNamespace(
+            is_draw=True,
+            winner_rating_before=1500.0,
+            winner_rating_after=1500.0,
+            loser_rating_before=1500.0,
+            loser_rating_after=1500.0,
+            left=left,
+            right=right,
+        )
         app.session = SimpleNamespace(
             left=left,
             right=right,
